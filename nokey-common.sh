@@ -652,6 +652,7 @@ install_dependencies() {
     local install_cmd="${os_package_command[$manager]}"
 
     # Check for missing tools
+    local apk_updated=0
     for tool in "${tools[@]}"; do
         if ! command -v "$tool" > /dev/null 2>&1; then
             info "缺少$tool，正在安装 / $tool is missing, attempting to install."
@@ -669,6 +670,10 @@ install_dependencies() {
                     [[ "$manager" == yum || "$manager" == dnf ]] && package_name="iproute"
                     ;;
             esac
+            if [[ "$manager" == "apk" && "$apk_updated" -eq 0 ]]; then
+                run_logged dependency_update apk update || { task_fail; return 1; }
+                apk_updated=1
+            fi
             eval "$install_cmd" "$package_name"  >> "$LOG_FILE" 2>&1
             if ! command -v "$tool" > /dev/null 2>&1; then
                 task_fail

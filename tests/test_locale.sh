@@ -202,4 +202,35 @@ done
     if install_dependencies; then exit 1; fi
 )
 
+(
+    manager=apk
+    installed_jq=0
+    installed_netstat=0
+    apk_events="$fixture_dir/apk-events"
+    : > "$apk_events"
+    command() {
+        if [[ "${1:-}" == -v && "${2:-}" == jq ]]; then
+            [[ "$installed_jq" -eq 1 ]]; return $?
+        fi
+        if [[ "${1:-}" == -v && "${2:-}" == netstat ]]; then
+            [[ "$installed_netstat" -eq 1 ]]; return $?
+        fi
+        builtin command "$@"
+    }
+    run_logged() {
+        printf '%s\n' "$*" >> "$apk_events"
+        case "$*" in
+            'dependency_update apk update') return 0 ;;
+            'dependency_install eval apk add --no-cache net-tools') installed_netstat=1; return 0 ;;
+            'dependency_install eval apk add --no-cache jq') installed_jq=1; return 0 ;;
+            *) return 1 ;;
+        esac
+    }
+    ensure_utf8_locale() { [[ "$installed_jq" -eq 1 && "$installed_netstat" -eq 1 ]]; }
+    install_dependencies
+    [[ "$(grep -cx 'dependency_update apk update' "$apk_events")" -eq 1 ]]
+    [[ "$(head -n 1 "$apk_events")" == 'dependency_update apk update' ]]
+    [[ "$installed_jq" -eq 1 && "$installed_netstat" -eq 1 ]]
+)
+
 printf 'PASS: UTF-8 locale selection, installation, persistence and dependency checks\n'
