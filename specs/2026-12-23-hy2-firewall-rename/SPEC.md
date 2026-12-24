@@ -1,8 +1,8 @@
-# Spec: Freedom Firewall Block, No-Arg Hysteria2 Inbound, and Output File Rename
+# Spec: Freedom Firewall Block, Default Hysteria2 Inbound, and Output File Rename
 
 ## Scope
 1. Replace the deprecated `blackhole` outbound (`tag: block`) in `nokey.sh` with a `freedom` outbound using `settings.firewall: [{ action: block }]` (verified warning-free on Xray `26.12.22`).
-2. When `nokey.sh` starts with no CLI arguments (`arg_count -eq 0`) on a fresh Xray install, generate a wildcard Hysteria2 (`protocol: hysteria`, `version: 2`) inbound in `/usr/local/etc/nokey/nokey.yaml`:
+2. On every fresh Xray install (including no-argument launch and fresh installs with flags such as `--port` / `--domain` / `--netstack`), generate a wildcard Hysteria2 (`protocol: hysteria`, `version: 2`) inbound in `/usr/local/etc/nokey/nokey.yaml`:
    - Pick a random unused UDP port (`10000-60000`) distinct from `port`, `socks_port`, `ss_port`, and `ss_aes_port` via `is_udp_port_unused()` and `select_random_unused_udp_port()`.
    - Also allow `select_random_unused_port()` to exclude all passed port arguments instead of only the first two.
    - Generate a 32-hex-char random password and a self-signed TLS certificate (`xray tls cert --domain="$hy2_sni" --expire=87600h`) with no `openssl` dependency.

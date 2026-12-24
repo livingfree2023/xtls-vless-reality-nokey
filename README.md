@@ -77,7 +77,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/he
 
 脚本安装的 `yq` 位于 `/usr/local/libexec/nokey/yq`。安装后会在已有的 `~/.bashrc` 和 `~/.zshrc` 中加入 PATH 设置；新开终端即可直接运行 `yq`，当前终端需执行 `source ~/.bashrc` 或 `source ~/.zshrc`。
 
-默认安装（无参数启动）会自动将 Reality、Shadowsocks 2022、aes-256-gcm Shadowsocks 与 Hysteria2 作为四个入站写入同一 Xray 配置，不要求本机有公网 IPv6（携带参数时仅写入 Reality 与两种 Shadowsocks）。两种 SS 分别使用 `2022-blake3-aes-128-gcm` 和 `aes-256-gcm`，使用独立随机端口与密码，监听所有网卡；Hysteria2 使用独立随机 UDP 端口、随机密码与 `xray tls cert` 生成的自签证书（内联写入配置，按检测到的公网 IPv4、IPv6 输出带 `pinSHA256` 的 `hysteria2://` 链接与 Clash.meta 配置）。配置经 Xray 校验并成功重启后，按检测到的公网 IPv4、IPv6 分别输出 `ss://` 链接与 Clash 配置，并以红色提示「SS 连接不可过GFW！只能做为中转落地使用」。容器或 NAT 环境仍需上游放行或映射相应端口。
+默认安装（含无参数启动及带参数新装）会自动将 Reality、Shadowsocks 2022、aes-256-gcm Shadowsocks 与 Hysteria2 作为四个入站写入同一 Xray 配置，不要求本机有公网 IPv6。两种 SS 分别使用 `2022-blake3-aes-128-gcm` 和 `aes-256-gcm`，使用独立随机端口与密码，监听所有网卡；Hysteria2 使用独立随机 UDP 端口、随机密码与 `xray tls cert` 生成的自签证书（内联写入配置，按检测到的公网 IPv4、IPv6 输出带 `pinSHA256` 的 `hysteria2://` 链接与 Clash.meta 配置）。配置经 Xray 校验并成功重启后，按检测到的公网 IPv4、IPv6 分别输出 `ss://` 链接与 Clash 配置，并以红色提示「SS 连接不可过GFW！只能做为中转落地使用」。容器或 NAT 环境仍需上游放行或映射相应端口。
 
 输出连接前可输入节点名称，回车默认使用 hostname。自动通过 ipinfo.io 的国家代码添加国旗与国家前缀，查询失败时省略前缀。节点名示例：`🇭🇰HK.WAWO200.VR`、`🇭🇰HK.WAWO200.SS2022`、`🇭🇰HK.WAWO200.SS.V6`；IPv4 不加地址族后缀，IPv6 加 `.V6`。
 

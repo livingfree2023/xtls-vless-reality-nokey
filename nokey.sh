@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.49"
+readonly SCRIPT_VERSION="2026.50"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -2302,11 +2302,9 @@ configure_xray() {
         initialize_variables
         generate_crypto
         prepare_default_shadowsocks_inbound || return 1
-        if [[ "$arg_count" -eq 0 ]]; then
-            task_start "生成Hysteria2入站 / Generate Hysteria2 inbound"
-            prepare_default_hysteria2_inbound || { task_fail; return 1; }
-            task_done_with_info "port=${hy2_port}"
-        fi
+        task_start "生成Hysteria2入站 / Generate Hysteria2 inbound"
+        prepare_default_hysteria2_inbound || { task_fail; return 1; }
+        task_done_with_info "port=${hy2_port}"
         if [[ "$addsocks_mode" -eq 1 ]]; then
             task_start "生成SOCKS5入站 / Generate SOCKS5 inbound"
             prepare_socks_inbound || { task_fail; return 1; }
