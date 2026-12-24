@@ -5,4 +5,4 @@
 - [x] Update `nokey.sh` (`blackhole` -> `freedom` firewall, `select_random_unused_port` fix, `select_random_unused_udp_port`, `prepare_default_hysteria2_inbound`, `output_default_hysteria2`, no-arg gate, `log.nokey`/`url.nokey`)
 - [x] Update tests (`test_default_route.sh`, `test_nokey.sh`, `test_logging.sh`), `README.md`, `AGENTS.md`
 - [x] Run local syntax, `shellcheck`, unit tests, and direct Hysteria2/firewall/arg_count assertions
-- [-] Commit, push to `main`, and verify live no-arg install on VPS (`34.81.116.115`)
+- [x] Commit, push to `main`, and verify live no-arg install on VPS (`34.81.116.115`)
