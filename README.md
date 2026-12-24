@@ -16,7 +16,7 @@
 
 实测可在 Alpine Pod（64MB RAM）环境跑起来，适合超低内存场景。
 
-默认不带参数直接从新机器开始安装 Xray VLESS Reality；同时会在同一 Xray 配置中自动加入 Shadowsocks 2022 入站。魔改功能为
+默认不带参数直接从新机器开始安装 Xray VLESS Reality；同时会在同一 Xray 配置中自动加入 Shadowsocks 2022、aes-256-gcm Shadowsocks 与 Hysteria2 入站。魔改功能为
 1. 自动跳过不必要的系统环境更新
 2. 自动跳过不必要的geodata更新（--force参数可强制更新）
 3. 按照官方命令生成UUID/KeyPair
@@ -77,11 +77,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/he
 
 脚本安装的 `yq` 位于 `/usr/local/libexec/nokey/yq`。安装后会在已有的 `~/.bashrc` 和 `~/.zshrc` 中加入 PATH 设置；新开终端即可直接运行 `yq`，当前终端需执行 `source ~/.bashrc` 或 `source ~/.zshrc`。
 
-默认安装与菜单选项 1 行为相同：Reality、Shadowsocks 2022 与 aes-256-gcm Shadowsocks 自动作为三个入站写入同一 Xray 配置，不要求本机有公网 IPv6。两种 SS 分别使用 `2022-blake3-aes-128-gcm` 和 `aes-256-gcm`，使用独立随机端口与密码，监听所有网卡。配置经 Xray 校验并成功重启后，按检测到的公网 IPv4、IPv6 分别输出 `ss://` 链接与 Clash 配置，并以红色提示「SS 连接不可过GFW！只能做为中转落地使用」。容器或 NAT 环境仍需上游放行或映射相应端口。
+默认安装（无参数启动）会自动将 Reality、Shadowsocks 2022、aes-256-gcm Shadowsocks 与 Hysteria2 作为四个入站写入同一 Xray 配置，不要求本机有公网 IPv6（携带参数时仅写入 Reality 与两种 Shadowsocks）。两种 SS 分别使用 `2022-blake3-aes-128-gcm` 和 `aes-256-gcm`，使用独立随机端口与密码，监听所有网卡；Hysteria2 使用独立随机 UDP 端口、随机密码与 `xray tls cert` 生成的自签证书（内联写入配置，按检测到的公网 IPv4、IPv6 输出带 `pinSHA256` 的 `hysteria2://` 链接与 Clash.meta 配置）。配置经 Xray 校验并成功重启后，按检测到的公网 IPv4、IPv6 分别输出 `ss://` 链接与 Clash 配置，并以红色提示「SS 连接不可过GFW！只能做为中转落地使用」。容器或 NAT 环境仍需上游放行或映射相应端口。
 
 输出连接前可输入节点名称，回车默认使用 hostname。自动通过 ipinfo.io 的国家代码添加国旗与国家前缀，查询失败时省略前缀。节点名示例：`🇭🇰HK.WAWO200.VR`、`🇭🇰HK.WAWO200.SS2022`、`🇭🇰HK.WAWO200.SS.V6`；IPv4 不加地址族后缀，IPv6 加 `.V6`。
 
-菜单中的acme.sh功能使用Cloudflare DNS验证（输入API token时）或80端口HTTP验证，并把证书安装到`/etc/hysteria/`。Hysteria2默认选择10000以上的随机空闲端口（可用`--port`指定），如果提供Cloudflare token，会优先使用内置ACME DNS验证；否则检测该目录和`~/.acme.sh/`中的证书，找不到时提示输入证书和私钥路径。服务启动成功后，`nokey.url`会保存链接和Mihomo/Clash YAML配置，并输出systemd/OpenRC重启和状态检查命令。
+菜单中的acme.sh功能使用Cloudflare DNS验证（输入API token时）或80端口HTTP验证，并把证书安装到`/etc/hysteria/`。Hysteria2默认选择10000以上的随机空闲端口（可用`--port`指定），如果提供Cloudflare token，会优先使用内置ACME DNS验证；否则检测该目录和`~/.acme.sh/`中的证书，找不到时提示输入证书和私钥路径。服务启动成功后，`url.nokey`会保存链接和Mihomo/Clash YAML配置，并输出systemd/OpenRC重启和状态检查命令。
 
 ### 场景一：只安装Xray（默认，不带任何参数）
 ```
@@ -115,14 +115,14 @@ nokey --addsocks
 - 新机器没有Xray配置时，会安装Xray并同时生成SOCKS5入站。
 - 已有`/usr/local/etc/nokey/nokey.yaml`时，只向`inbounds`追加SOCKS5配置，保留现有入站和出站；最后会重启Nokey服务。脚本会在需要时自动安装并校验 YAML 工具。
 - 只有旧版`/usr/local/etc/nokey/nokey.json`时，脚本会将其改名备份至`/usr/local/etc/nokey-legacy.json.*`，提示备份位置，然后按新机器安装并生成YAML配置及SOCKS5入站。旧JSON配置不会迁移。
-- SOCKS端口、用户名和密码均自动随机生成。代理地址和下面这种测试命令会输出到终端并写入`nokey.url`：
+- SOCKS端口、用户名和密码均自动随机生成。代理地址和下面这种测试命令会输出到终端并写入`url.nokey`：
 
 ```
 socks5h://USERNAME:PASSWORD@SERVER_IP:PORT
 curl --proxy 'socks5h://USERNAME:PASSWORD@SERVER_IP:PORT' https://ipinfo.io
 ```
 
-> SOCKS5本身不加密，不建议直接暴露在不可信公网。请配合防火墙限制来源地址，并妥善保存`nokey.url`中的凭据。
+> SOCKS5本身不加密，不建议直接暴露在不可信公网。请配合防火墙限制来源地址，并妥善保存`url.nokey`中的凭据。
 
 > `minClientVer: "0.0.0"`允许旧版Xray客户端连接，但旧客户端的TLS指纹可能更容易被识别；这是为兼容性做出的明确取舍。
 
@@ -183,4 +183,4 @@ _感谢 [ProjectX](https://github.com/XTLS)_
 
 ### 运行日志
 
-`nokey.log` 提供带时间、级别和耗时的脱敏诊断；连接信息保存在 `nokey.url`。两者权限均为 `0600`。需要更细的诊断时使用 `NOKEY_LOG_LEVEL=DEBUG nokey --default-route=4`；支持 `DEBUG`、`INFO`、`WARN`、`ERROR`，默认 `INFO`。
+`log.nokey` 提供带时间、级别和耗时的脱敏诊断；连接信息保存在 `url.nokey`。两者权限均为 `0600`。需要更细的诊断时使用 `NOKEY_LOG_LEVEL=DEBUG nokey --default-route=4`；支持 `DEBUG`、`INFO`、`WARN`、`ERROR`，默认 `INFO`。

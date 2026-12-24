@@ -53,7 +53,8 @@ if command -v yq >/dev/null 2>&1; then
       (.routing.rules[0:2] | map(.domain) == [["geosite:category-ai-!cn"], ["geosite:youtube"]]) and
       all(.routing.rules[0:2][]; .type == "field" and .outboundTag == $default) and
       ([.outbounds[].tag] | index("force_ipv4") != null and index("force_ipv6") != null) and
-      .routing.rules[2].outboundTag == "block" and .routing.rules[3].protocol == ["bittorrent"]
+      .routing.rules[2].outboundTag == "block" and .routing.rules[3].protocol == ["bittorrent"] and
+      ([.outbounds[] | select(.tag == "block")] | length == 1 and .[0].protocol == "freedom" and .[0].settings.firewall == [{"action":"block"}])
     ' "$fixture_dir/presets.json" >/dev/null || fail "domain presets must follow default preference and preserve blocks"
     [[ "$(grep -c '^      # outboundTag: force_ipv4$' "$pending_xray_config")" -eq 2 &&
        "$(grep -c '^      # outboundTag: force_ipv6$' "$pending_xray_config")" -eq 2 ]] || fail "YAML must preserve both commented alternatives per preset"
@@ -87,7 +88,7 @@ cat > existing.json <<'JSON'
     {"tag":"force_ipv4","protocol":"freedom","streamSettings":{"sockopt":{"domainStrategy":"ForceIPv4"}}},
     {"tag":"force_ipv6","protocol":"freedom","streamSettings":{"sockopt":{"domainStrategy":"ForceIPv6"}}},
     {"tag":"warp_out","protocol":"socks","settings":{"address":"127.0.0.1","port":40000}},
-    {"tag":"block","protocol":"blackhole"}
+    {"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block"}]}}
   ],
   "dns":{"hosts":{"private.example":"127.0.0.1"},"disableCache":true,"queryStrategy":"UseIPv4","servers":[{"address":"9.9.9.9","domains":["domain:example.org"],"skipFallback":true}]},
   "routing":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","domain":["example.org"],"outboundTag":"force_ipv6"}]}
@@ -204,8 +205,8 @@ printf 'MENU_EXIT=%s\n' "$?"
 for ipv6, inputs in (("1", [b"0\n"]), ("0", [b"2\n", b"0\n"])):
     run_dir = directory / ("menu-" + ipv6)
     run_dir.mkdir()
-    (run_dir / "nokey.log").write_text("preserve-log\n")
-    (run_dir / "nokey.url").write_text("preserve-url\n")
+    (run_dir / "log.nokey").write_text("preserve-log\n")
+    (run_dir / "url.nokey").write_text("preserve-url\n")
     pid, master = pty.fork()
     if pid == 0:
         os.chdir(run_dir)
@@ -234,8 +235,8 @@ for ipv6, inputs in (("1", [b"0\n"]), ("0", [b"2\n", b"0\n"])):
         os.close(master)
         _, status = os.waitpid(pid, 0)
     assert status == 0 and b"MENU_EXIT=0" in output, "menu cancellation failed"
-    assert (run_dir / "nokey.log").read_text() == "preserve-log\n", "cancel changed log"
-    assert (run_dir / "nokey.url").read_text() == "preserve-url\n", "cancel changed URLs"
+    assert (run_dir / "log.nokey").read_text() == "preserve-log\n", "cancel changed log"
+    assert (run_dir / "url.nokey").read_text() == "preserve-url\n", "cancel changed URLs"
     if ipv6 == "0":
         assert b"Invalid or unavailable" in output, "unavailable family was accepted"
 PYMENU

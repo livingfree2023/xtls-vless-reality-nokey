@@ -3,9 +3,9 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.48"
-readonly LOG_FILE="nokey.log"
-readonly URL_FILE="nokey.url"
+readonly SCRIPT_VERSION="2026.49"
+readonly LOG_FILE="log.nokey"
+readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
 # REALITY target candidate pool for the automated SNI scan, mirroring 3x-ui's
 # REALITY Target Scanner defaults (https://github.com/MHSanaei/3x-ui,
@@ -98,6 +98,11 @@ ss_inbound_json=""
 ss_aes_port=""
 ss_aes_password=""
 ss_aes_inbound_json=""
+hy2_port=""
+hy2_password=""
+hy2_sni=""
+hy2_pin_sha256=""
+hy2_inbound_json=""
 random_unused_port=""
 arg_port_set=0
 arg_domain_set=0
@@ -1797,6 +1802,97 @@ EOF
     log_info "event=shadowsocks_prepared family=any port=$ss_port aes_port=$ss_aes_port"
 }
 
+prepare_default_hysteria2_inbound() {
+    local cert_json="" cert_tmp="" hash_output=""
+    hy2_port=""
+    hy2_password=""
+    hy2_sni=""
+    hy2_pin_sha256=""
+    hy2_inbound_json=""
+
+    select_random_unused_udp_port "" "$port" "$socks_port" "$ss_port" "$ss_aes_port" || {
+        error "未找到空闲UDP端口用于Hysteria2 / Could not find an unused UDP port for Hysteria2."
+        return 1
+    }
+    hy2_port="$random_unused_port"
+    hy2_password="$(random_hex 16)" || return 1
+    [[ ${#hy2_password} -eq 32 ]] || return 1
+    hy2_sni="${domain:-$DEFAULT_DOMAIN}"
+
+    cert_json="$(xray tls cert --domain="$hy2_sni" --expire=87600h 2>>"$LOG_FILE")" || {
+        error "生成Hysteria2自签证书失败 / Failed to generate Hysteria2 self-signed certificate."
+        return 1
+    }
+    if ! jq -e '(.certificate | type == "array" and length > 0) and (.key | type == "array" and length > 0)' >/dev/null 2>&1 <<< "$cert_json"; then
+        error "Hysteria2证书输出格式无效 / Invalid Hysteria2 certificate output."
+        return 1
+    fi
+
+    cert_tmp="$(mktemp "${TMPDIR:-/tmp}/nokey-hy2-cert.XXXXXX")" || return 1
+    if ! chmod 600 "$cert_tmp" || ! jq -r '.certificate[]' <<< "$cert_json" > "$cert_tmp"; then
+        rm -f "$cert_tmp"
+        error "写入Hysteria2临时证书失败 / Failed to write temporary Hysteria2 certificate."
+        return 1
+    fi
+    hash_output="$(xray tls hash --cert "$cert_tmp" 2>>"$LOG_FILE")" || {
+        rm -f "$cert_tmp"
+        error "计算Hysteria2证书SHA256指纹失败 / Failed to calculate Hysteria2 certificate SHA256 fingerprint."
+        return 1
+    }
+    rm -f "$cert_tmp"
+
+    hy2_pin_sha256="$(printf '%s\n' "$hash_output" | awk '/SHA256:/ {print $NF; exit}' | tr '[:upper:]' '[:lower:]')"
+    if [[ ! "$hy2_pin_sha256" =~ ^[0-9a-f]{64}$ ]]; then
+        error "解析Hysteria2证书指纹失败 / Failed to parse Hysteria2 certificate fingerprint."
+        return 1
+    fi
+
+    hy2_inbound_json="$(jq -n \
+        --arg tag "$HYSTERIA2_TAG" \
+        --argjson port "$hy2_port" \
+        --arg password "$hy2_password" \
+        --arg sni "$hy2_sni" \
+        --argjson cert "$cert_json" \
+        '{
+          tag: $tag,
+          port: $port,
+          protocol: "hysteria",
+          settings: {
+            version: 2,
+            clients: [
+              { auth: $password }
+            ]
+          },
+          streamSettings: {
+            network: "hysteria",
+            security: "tls",
+            tlsSettings: {
+              alpn: ["h3"],
+              certificates: [
+                {
+                  certificate: $cert.certificate,
+                  key: $cert.key
+                }
+              ]
+            },
+            hysteriaSettings: {
+              version: 2,
+              masquerade: {
+                type: "proxy",
+                url: ("https://" + $sni),
+                rewriteHost: true
+              }
+            }
+          },
+          sniffing: {
+            enabled: true,
+            destOverride: ["http", "tls", "quic"],
+            routeOnly: true
+          }
+        }')" || return 1
+    log_info "event=hysteria2_prepared family=any port=$hy2_port sni=$hy2_sni"
+}
+
 build_xray_config() {
     build_default_route_settings || return 1
     # info "网络栈netstack = ${cyan}${netstack}${none}"
@@ -1862,7 +1958,10 @@ outbounds:
     settings:
       address: "127.0.0.1"
       port: 40000
-  - protocol: blackhole
+  - protocol: freedom
+    settings:
+      firewall:
+        - action: block
     tag: block
 dns:
   servers: ${dns_servers_json}
@@ -1893,7 +1992,7 @@ EOF
         reality_template="$(printf '%s\n' "$reality_template" | sed '/privateKey:/a\        mldsa65Seed: "'"$mldsa65Seed"'"')"
     fi
     local inbound_json="" inbound_yaml="" inbound_entry=""
-    for inbound_json in "$socks_inbound_json" "$ss_inbound_json" "$ss_aes_inbound_json"; do
+    for inbound_json in "$socks_inbound_json" "$ss_inbound_json" "$ss_aes_inbound_json" "$hy2_inbound_json"; do
         [[ -n "$inbound_json" ]] || continue
         require_xray_yaml_tool || return 1
         inbound_yaml="$(printf '%s\n' "$inbound_json" | "$xray_yaml_tool_path" -p=json -o=yaml '.' -)" || return 1
@@ -2203,6 +2302,11 @@ configure_xray() {
         initialize_variables
         generate_crypto
         prepare_default_shadowsocks_inbound || return 1
+        if [[ "$arg_count" -eq 0 ]]; then
+            task_start "生成Hysteria2入站 / Generate Hysteria2 inbound"
+            prepare_default_hysteria2_inbound || { task_fail; return 1; }
+            task_done_with_info "port=${hy2_port}"
+        fi
         if [[ "$addsocks_mode" -eq 1 ]]; then
             task_start "生成SOCKS5入站 / Generate SOCKS5 inbound"
             prepare_socks_inbound || { task_fail; return 1; }
@@ -2362,21 +2466,63 @@ is_tcp_port_unused() {
 
 select_random_unused_port() {
     local config_source="${1:-}"
-    local excluded_port="${2:-}"
-    local second_excluded_port="${3:-}"
+    local excluded_port=""
+    local excluded_ports=()
     local candidate=""
     local attempt=0
+    local skip=0
 
+    shift || true
+    excluded_ports=("$@")
     random_unused_port=""
     while [[ "$attempt" -lt 1000 ]]; do
         candidate=$((10000 + (RANDOM * 32768 + RANDOM) % 50001))
         attempt=$((attempt + 1))
-        [[ -n "$excluded_port" && "$candidate" == "$excluded_port" ]] && continue
-        [[ -n "$second_excluded_port" && "$candidate" == "$second_excluded_port" ]] && continue
+        skip=0
+        for excluded_port in "${excluded_ports[@]-}"; do
+            if [[ -n "$excluded_port" && "$candidate" == "$excluded_port" ]]; then
+                skip=1
+                break
+            fi
+        done
+        [[ "$skip" -eq 1 ]] && continue
         if [[ -n "$config_source" ]] && jq -e --argjson port "$candidate" '.inbounds[]? | select(.port == $port)' "$config_source" >/dev/null 2>&1; then
             continue
         fi
         if is_tcp_port_unused "$candidate"; then
+            random_unused_port="$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+select_random_unused_udp_port() {
+    local config_source="${1:-}"
+    local excluded_port=""
+    local excluded_ports=()
+    local candidate=""
+    local attempt=0
+    local skip=0
+
+    shift || true
+    excluded_ports=("$@")
+    random_unused_port=""
+    while [[ "$attempt" -lt 1000 ]]; do
+        candidate=$((10000 + (RANDOM * 32768 + RANDOM) % 50001))
+        attempt=$((attempt + 1))
+        skip=0
+        for excluded_port in "${excluded_ports[@]-}"; do
+            if [[ -n "$excluded_port" && "$candidate" == "$excluded_port" ]]; then
+                skip=1
+                break
+            fi
+        done
+        [[ "$skip" -eq 1 ]] && continue
+        if [[ -n "$config_source" ]] && jq -e --argjson port "$candidate" '.inbounds[]? | select(.port == $port)' "$config_source" >/dev/null 2>&1; then
+            continue
+        fi
+        if is_udp_port_unused "$candidate"; then
             random_unused_port="$candidate"
             return 0
         fi
@@ -3072,6 +3218,40 @@ output_default_shadowsocks() {
     fi
 }
 
+output_default_hysteria2() {
+    [[ -n "$hy2_inbound_json" ]] || return 0
+    local family="" server="" url_server="" node_name="" share_url="" clash_config=""
+    for family in 4 6; do
+        if [[ "$family" == 4 ]]; then
+            server="${IPv4:-}"
+            url_server="$server"
+        else
+            server="${IPv6:-}"
+            url_server="[$server]"
+        fi
+        [[ -n "$server" ]] || continue
+        node_name="$(format_node_name HY2 "$family")"
+        share_url="hysteria2://${hy2_password}@${url_server}:${hy2_port}/?sni=${hy2_sni}&insecure=1&pinSHA256=${hy2_pin_sha256}#$(node_name_uri "$node_name")"
+        clash_config=$(cat <<-EOF
+- name: $(node_name_yaml "$node_name")
+  type: hysteria2
+  server: ${server}
+  port: ${hy2_port}
+  password: ${hy2_password}
+  sni: ${hy2_sni}
+  skip-cert-verify: true
+  fingerprint: ${hy2_pin_sha256}
+  alpn:
+    - h3
+EOF
+        )
+        info "Hysteria2 (IPv${family}):"
+        display_result "$share_url"
+        display_result "$clash_config"
+        printf '%s\n%s\n' "$share_url" "$clash_config" >> "${share_output_file:-$URL_FILE}"
+    done
+}
+
 output_results() {
     # Chrome offers the ML-KEM key share required by current REALITY servers.
     fingerprint="chrome"
@@ -3090,6 +3270,7 @@ output_results() {
     generate_clash_config
     generate_ipv6_variants
     output_default_shadowsocks
+    output_default_hysteria2
     if [[ "$addsocks_mode" -eq 1 ]]; then
         output_socks_proxy
     fi

@@ -96,7 +96,7 @@ finally:
 assert process.wait() == 0, "TTY helper command failed"
 assert b"\x1b[96mcolor value\x1b[0m" in output, "nested colors were not ANSI"
 assert b"\\e[" not in output and b"\\033[" not in output, "literal color escapes reached TTY"
-log = (tty_dir / "nokey.log").read_bytes()
+log = (tty_dir / "log.nokey").read_bytes()
 assert b"\x1b" not in log and b"\\e[" not in log and b"\\033[" not in log, "TTY log contains colors"
 assert b"Nested color value" in log, "nested-color log lost its text"
 PYTTY
@@ -109,10 +109,12 @@ private_key='KNOWN_PRIVATE_SENTINEL'
 uuid='KNOWN_UUID_SENTINEL'
 socks_password='KNOWN_SOCKS_SENTINEL'
 ss_aes_password='KNOWN_AES_SENTINEL'
-log_info "keys: $private_key $uuid $socks_password $ss_aes_password"
+hy2_password='KNOWN_HY2_SENTINEL'
+log_info "keys: $private_key $uuid $socks_password $ss_aes_password $hy2_password"
 printf '%s\n' \
   'PrivateKey: UNKNOWN_PRIVATE_SENTINEL' \
   'Authorization: Bearer UNKNOWN_TOKEN_SENTINEL' \
+  'auth: UNKNOWN_HY2_AUTH_SENTINEL' \
   '"password":' \
   '"MULTILINE_PASSWORD_SENTINEL"' \
   '}' \
@@ -120,9 +122,10 @@ printf '%s\n' \
   '"MULTILINE_SID_SENTINEL"' \
   ']' \
   'vless://USERINFO_SENTINEL@server:443?pbk=QUERY_SENTINEL' \
+  'hysteria2://HY2_USERINFO_SENTINEL@server:12345/?sni=example.com&pinSHA256=HY2_PIN_SENTINEL' \
   $'\033[31mplain diagnostic\033[0m' \
   '\e[31mliteral diagnostic\e[0m' | sanitize_log_stream >> "$LOG_FILE"
-if grep -Eq 'KNOWN_.*_SENTINEL|UNKNOWN_.*_SENTINEL|MULTILINE_.*_SENTINEL|USERINFO_SENTINEL|QUERY_SENTINEL' "$LOG_FILE"; then
+if grep -Eq 'KNOWN_.*_SENTINEL|UNKNOWN_.*_SENTINEL|MULTILINE_.*_SENTINEL|USERINFO_SENTINEL|QUERY_SENTINEL|HY2_USERINFO_SENTINEL|HY2_PIN_SENTINEL' "$LOG_FILE"; then
   fail 'diagnostic log leaked sentinel secrets'
 fi
 [[ "$(LC_ALL=C tr -cd '\033' < "$LOG_FILE" | wc -c)" -eq 0 ]] || fail 'diagnostic log contains ANSI'

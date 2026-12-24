@@ -2,9 +2,7 @@
 
 ## What this project is
 
-Several one-shot Bash entrypoints sharing `nokey-common.sh`. `nokey.sh` installs
-Xray VLESS + Reality + BBR by default and always adds wildcard Shadowsocks 2022 and aes-256-gcm
-inbounds on fresh installs; Realm, SOCKS, WARP,
+Several one-shot Bash entrypoints sharing `nokey-common.sh`. `nokey.sh` installs Xray VLESS + Reality + BBR by default, always adds wildcard Shadowsocks 2022 and aes-256-gcm inbounds on fresh installs, and adds a wildcard Hysteria2 inbound when started with no arguments (`arg_count -eq 0`); Realm, SOCKS, WARP,
 standalone BBR, ACME certificates, and Hysteria2 are separate
 feature entrypoints. All run from `curl | bash` or process substitution and
 must work on minimal environments
@@ -25,6 +23,7 @@ Fedora, AlmaLinux.
 - `specs/2026-11-05-node-names/`: interactive base name, country flag and protocol/family suffixes.
 - `specs/2026-11-25-utf8-locale/`: verified UTF-8 locale preparation and base jq dependency.
 - `specs/2026-11-25-domain-routing-presets/`: AI/YouTube rules and commented family alternatives.
+- `specs/2026-12-23-hy2-firewall-rename/`: `freedom` firewall block migration, no-arg Hysteria2 inbound, and `log.nokey`/`url.nokey` rename.
 
 ## Non-negotiables
 
@@ -51,7 +50,7 @@ Fedora, AlmaLinux.
   `initialize_variables`, `install_xray`).
 - Output discipline:
   - `error()/warn()/info()/success()/task_start()/task_done()` for stdout.
-  - `log_verbose()/log_info()` append to `$LOG_FILE` (`nokey.log`).
+  - `log_verbose()/log_info()` append to `$LOG_FILE` (`log.nokey`).
   - Do NOT `echo` raw diagnostics to stdout — route through the helpers.
 - Args: `parse_args()` reads `--flag`/`--key=value` into state vars; unknown
   flags show help and exit non-zero.

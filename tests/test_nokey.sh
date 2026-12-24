@@ -87,7 +87,7 @@ fi
 rm -rf "$share_stage_dir"
 
 interrupted_share_dir="$(mktemp -d)"
-printf 'previous-share\n' > "$interrupted_share_dir/nokey.url"
+printf 'previous-share\n' > "$interrupted_share_dir/url.nokey"
 if (
   cd "$interrupted_share_dir" || exit 1
   begin_share_output || exit 1
@@ -96,8 +96,8 @@ if (
 ); then
   fail "interrupted share generation unexpectedly succeeded"
 fi
-[[ "$(cat "$interrupted_share_dir/nokey.url")" == previous-share ]] \
-  && [[ -z "$(find "$interrupted_share_dir" -name 'nokey.url.stage.*' -print)" ]] \
+[[ "$(cat "$interrupted_share_dir/url.nokey")" == previous-share ]] \
+  && [[ -z "$(find "$interrupted_share_dir" -name 'url.nokey.stage.*' -print)" ]] \
   || fail "interruption changed saved shares or left a stage file"
 pass "interrupted share generation preserves previous file"
 rm -rf "$interrupted_share_dir"
@@ -391,7 +391,7 @@ EOF
     || script -qc "bash '$tmp_script' '$pty_dir' '$REPO_ROOT/nokey.sh'" /dev/null >/dev/null 2>&1 \
     || script -q /dev/null bash "$tmp_script" "$pty_dir" "$REPO_ROOT/nokey.sh" >/dev/null 2>&1 \
     || true
-  if [[ -s "$pty_dir/nokey.url" ]] && ! LC_ALL=C grep -qF "$(printf '\033')" "$pty_dir/nokey.url"; then
+  if [[ -s "$pty_dir/url.nokey" ]] && ! LC_ALL=C grep -qF "$(printf '\033')" "$pty_dir/url.nokey"; then
     pass "URL_FILE stays ANSI-free on a TTY"
   else
     fail "URL_FILE must not contain ANSI escapes even on a TTY"
@@ -830,7 +830,7 @@ else
   pass "SOCKS jq tests skipped (jq unavailable)"
 fi
 
-# Test 39: SOCKS output includes the proxy URL and ipinfo curl command in nokey.url
+# Test 39: SOCKS output includes the proxy URL and ipinfo curl command in url.nokey
 socks_output_dir="$(mktemp -d)"
 if (
   cd "$socks_output_dir" || exit 1
@@ -1054,6 +1054,26 @@ if command -v jq >/dev/null 2>&1 && command -v yq >/dev/null 2>&1; then
     jq -e '.inbounds | length == 3 and .[0].protocol == "vless" and .[1].protocol == "shadowsocks" and (.[1] | has("listen") | not) and .[1].settings.method == "2022-blake3-aes-128-gcm" and .[1].settings.network == "tcp,udp"' "$ss_build_dir/output.json" >/dev/null
     jq -e --arg key "$ss_aes_password" --argjson aes_port "$ss_aes_port" '.inbounds[2] | .protocol == "shadowsocks" and .port == $aes_port and .settings.method == "aes-256-gcm" and .settings.password == $key and .settings.network == "tcp,udp" and (has("listen") | not)' "$ss_build_dir/output.json" >/dev/null || exit 1
     jq -e '.outbounds[] | select(.tag == "warp_out") | .protocol == "socks" and .settings.address == "127.0.0.1" and .settings.port == 40000 and (.settings | has("servers") | not)' "$ss_build_dir/output.json" >/dev/null || exit 1
+    jq -e '.outbounds[] | select(.tag == "block") | .protocol == "freedom" and .settings.firewall == [{"action":"block"}]' "$ss_build_dir/output.json" >/dev/null || exit 1
+    xray() {
+      if [[ "${1:-}" == "tls" && "${2:-}" == "cert" ]]; then
+        printf '%s\n' '{"certificate":["-----BEGIN CERTIFICATE-----","ZmFrZS1jZXJ0","-----END CERTIFICATE-----"],"key":["-----BEGIN RSA PRIVATE KEY-----","ZmFrZS1rZXk=","-----END RSA PRIVATE KEY-----"]}'
+      elif [[ "${1:-}" == "tls" && "${2:-}" == "hash" ]]; then
+        printf '%s\n' 'Leaf SHA256:  0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+      else
+        return 1
+      fi
+    }
+    is_udp_port_unused() { return 0; }
+    prepare_default_hysteria2_inbound || exit 1
+    [[ "$hy2_port" != "$port" && "$hy2_port" != "$ss_port" && "$hy2_port" != "$ss_aes_port" ]] || exit 1
+    build_xray_config >/dev/null
+    yq -o=json '.' "$pending_xray_config" > "$ss_build_dir/output-hy2.json"
+    jq -e --arg pw "$hy2_password" --argjson hp "$hy2_port" '.inbounds | length == 4 and (any(.[]; .tag == "nokey-hysteria2" and .port == $hp and .protocol == "hysteria" and .settings.version == 2 and .settings.clients[0].auth == $pw and .streamSettings.network == "hysteria" and .streamSettings.security == "tls" and .streamSettings.hysteriaSettings.version == 2 and (.streamSettings.tlsSettings.certificates[0].certificate | length == 3)))' "$ss_build_dir/output-hy2.json" >/dev/null || exit 1
+    output_default_hysteria2 >/dev/null
+    grep -q "hysteria2://${hy2_password}@192.0.2.10:${hy2_port}/?sni=example.com&insecure=1&pinSHA256=${hy2_pin_sha256}#" "$URL_FILE" || exit 1
+    grep -q "hysteria2://${hy2_password}@\[2001:db8::10\]:${hy2_port}/?sni=example.com&insecure=1&pinSHA256=${hy2_pin_sha256}#" "$URL_FILE" || exit 1
+    grep -q "fingerprint: ${hy2_pin_sha256}" "$URL_FILE" || exit 1
     output_default_shadowsocks >/dev/null
     grep -q 'ss://.*@\[2001:db8::10\]' "$URL_FILE"
   ); then

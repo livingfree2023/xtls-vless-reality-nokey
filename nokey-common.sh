@@ -2,15 +2,16 @@
 # shellcheck disable=SC2034,SC2154
 
 if [[ -z "${LOG_FILE:-}" ]]; then
-    readonly LOG_FILE="nokey.log"
+    readonly LOG_FILE="log.nokey"
 fi
 if [[ -z "${URL_FILE:-}" ]]; then
-    readonly URL_FILE="nokey.url"
+    readonly URL_FILE="url.nokey"
 fi
 readonly SHADOWSOCKS_METHOD="2022-blake3-aes-128-gcm"
 readonly SHADOWSOCKS_AES_METHOD="aes-256-gcm"
 readonly SHADOWSOCKS_AES_TAG="nokey-shadowsocks-aes-256-gcm"
 readonly SHADOWSOCKS_TAG="nokey-shadowsocks-ipv6"
+readonly HYSTERIA2_TAG="nokey-hysteria2"
 if [[ -t 1 ]]; then
     readonly red=$'\033[91m'
     readonly green=$'\033[92m'
@@ -232,7 +233,7 @@ init_output_files() {
 sanitize_log_stream() {
     local log_line="" secret_name="" secret_value="" secret_part=""
     while IFS= read -r log_line || [[ -n "$log_line" ]]; do
-        for secret_name in private_key public_key uuid shortid mldsa65Seed mldsa65Verify socks_username socks_password ss_password ss_aes_password; do
+        for secret_name in private_key public_key uuid shortid mldsa65Seed mldsa65Verify socks_username socks_password ss_password ss_aes_password hy2_password; do
             secret_value="${!secret_name:-}"
             while [[ -n "$secret_value" ]]; do
                 secret_part="${secret_value%%$'\n'*}"
@@ -261,7 +262,7 @@ sanitize_log_stream() {
             if (lower ~ /generate (private key|public key|shortid)|生成一个(私钥|公钥|shortid)|uuid[[:space:]]*(→|->)/) {
                 print "[redacted legacy credential output]"; next
             }
-            if (lower ~ /(^|[^[:alnum:]_])(privatekey|private_key|private-key|publickey|public_key|public-key|password|passwd|pass|token|secret|authorization|id|users?|uuid|shortids?|short_id|pbk|sid|mldsa65seed|mldsa65verify|seed)["[:space:]]*[:=]/) {
+            if (lower ~ /(^|[^[:alnum:]_])(privatekey|private_key|private-key|publickey|public_key|public-key|password|passwd|pass|token|secret|auth|authorization|id|users?|uuid|shortids?|short_id|pbk|sid|mldsa65seed|mldsa65verify|seed)["[:space:]]*[:=]/) {
                 if ($0 ~ /[:=][[:space:]]*$/ || ($0 ~ /[:=][[:space:]]*[\[{]/ && $0 !~ /[\]}][[:space:]]*,?[[:space:]]*$/)) hiding = 1
                 print "[redacted diagnostic containing sensitive field]"
                 next
@@ -800,6 +801,27 @@ is_tcp_port_unused() {
         ! netstat -ltn 2>/dev/null | awk -v port=":${check_port}" '$4 ~ port "$" { found=1 } END { exit !found }'
     else
         ! (echo > /dev/tcp/127.0.0.1/"$check_port") >/dev/null 2>&1
+    fi
+}
+
+is_udp_port_unused() {
+    local check_port="$1"
+    local hex_port=""
+    local proc_files=()
+
+    if command -v ss >/dev/null 2>&1; then
+        ! ss -lun 2>/dev/null | awk -v port=":${check_port}" '$4 ~ port "$" { found=1 } END { exit !found }'
+    elif command -v netstat >/dev/null 2>&1; then
+        ! netstat -lun 2>/dev/null | awk -v port=":${check_port}" '$4 ~ port "$" { found=1 } END { exit !found }'
+    else
+        [[ -r /proc/net/udp ]] && proc_files+=("/proc/net/udp")
+        [[ -r /proc/net/udp6 ]] && proc_files+=("/proc/net/udp6")
+        if [[ ${#proc_files[@]} -gt 0 ]]; then
+            hex_port="$(printf '%04X' "$check_port")"
+            ! awk -v port=":${hex_port}" 'FNR > 1 && toupper($2) ~ port "$" { found=1 } END { exit !found }' "${proc_files[@]}" 2>/dev/null
+        else
+            return 0
+        fi
     fi
 }
 
