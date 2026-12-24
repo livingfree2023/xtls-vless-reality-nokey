@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.46"
+readonly SCRIPT_VERSION="2026.48"
 readonly LOG_FILE="nokey.log"
 readonly URL_FILE="nokey.url"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -1860,9 +1860,8 @@ outbounds:
   - tag: warp_out
     protocol: socks
     settings:
-      servers:
-        - address: "127.0.0.1"
-          port: 40000
+      address: "127.0.0.1"
+      port: 40000
   - protocol: blackhole
     tag: block
 dns:

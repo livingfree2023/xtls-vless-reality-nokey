@@ -1053,6 +1053,7 @@ if command -v jq >/dev/null 2>&1 && command -v yq >/dev/null 2>&1; then
     yq -o=json '.' "$pending_xray_config" > "$ss_build_dir/output.json"
     jq -e '.inbounds | length == 3 and .[0].protocol == "vless" and .[1].protocol == "shadowsocks" and (.[1] | has("listen") | not) and .[1].settings.method == "2022-blake3-aes-128-gcm" and .[1].settings.network == "tcp,udp"' "$ss_build_dir/output.json" >/dev/null
     jq -e --arg key "$ss_aes_password" --argjson aes_port "$ss_aes_port" '.inbounds[2] | .protocol == "shadowsocks" and .port == $aes_port and .settings.method == "aes-256-gcm" and .settings.password == $key and .settings.network == "tcp,udp" and (has("listen") | not)' "$ss_build_dir/output.json" >/dev/null || exit 1
+    jq -e '.outbounds[] | select(.tag == "warp_out") | .protocol == "socks" and .settings.address == "127.0.0.1" and .settings.port == 40000 and (.settings | has("servers") | not)' "$ss_build_dir/output.json" >/dev/null || exit 1
     output_default_shadowsocks >/dev/null
     grep -q 'ss://.*@\[2001:db8::10\]' "$URL_FILE"
   ); then

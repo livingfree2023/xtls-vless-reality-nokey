@@ -86,7 +86,7 @@ cat > existing.json <<'JSON'
   "outbounds": [
     {"tag":"force_ipv4","protocol":"freedom","streamSettings":{"sockopt":{"domainStrategy":"ForceIPv4"}}},
     {"tag":"force_ipv6","protocol":"freedom","streamSettings":{"sockopt":{"domainStrategy":"ForceIPv6"}}},
-    {"tag":"warp_out","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":40000}]}},
+    {"tag":"warp_out","protocol":"socks","settings":{"address":"127.0.0.1","port":40000}},
     {"tag":"block","protocol":"blackhole"}
   ],
   "dns":{"hosts":{"private.example":"127.0.0.1"},"disableCache":true,"queryStrategy":"UseIPv4","servers":[{"address":"9.9.9.9","domains":["domain:example.org"],"skipFallback":true}]},
@@ -124,7 +124,7 @@ jq -e '.outbounds[0].settings.domainStrategy == "AsIs" and .outbounds[0].setting
 pass "legacy Freedom resolution normalized without losing settings"
 
 # A custom upstream proxy cannot be silently bypassed by setting a direct default.
-printf '%s\n' '{"outbounds":[{"tag":"custom-proxy","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1234}]}}]}' > custom.json
+printf '%s\n' '{"outbounds":[{"tag":"custom-proxy","protocol":"socks","settings":{"address":"127.0.0.1","port":1234}}]}' > custom.json
 patch_jq_source="$fixture_dir/custom.json"
 patch_tmp_out="$fixture_dir/refused.json"
 if apply_default_route_patch >/dev/null 2>&1; then fail "custom default proxy must require explicit configuration"; fi
