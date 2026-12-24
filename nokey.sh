@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.50"
+readonly SCRIPT_VERSION="2026.51"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -2544,7 +2544,7 @@ prepare_socks_inbound() {
     fi
 
     # Avoid both existing config ports and currently listening sockets.
-    if ! select_random_unused_port "$config_source" "${port:-}" "${ss_port:-}" "${ss_aes_port:-}"; then
+    if ! select_random_unused_port "$config_source" "${port:-}" "${ss_port:-}" "${ss_aes_port:-}" "${hy2_port:-}"; then
         error "没有找到可用的SOCKS端口 / Could not find an unused SOCKS port."
         return 1
     fi
@@ -3250,12 +3250,61 @@ EOF
     done
 }
 
+output_firewall_ports() {
+    local lines=()
+    local tcp_list="" udp_list="" realm_port="" line=""
+
+    if [[ "${realm_only:-0}" -ne 1 ]]; then
+        if [[ "${port:-}" =~ ^[0-9]+$ ]]; then
+            lines+=("  - TCP ${port} (VLESS REALITY)")
+            case ",${tcp_list}," in *,"${port}",*) ;; *) tcp_list="${tcp_list:+${tcp_list},}${port}" ;; esac
+        fi
+        if [[ -n "${ss_inbound_json:-}" && "${ss_port:-}" =~ ^[0-9]+$ ]]; then
+            lines+=("  - TCP/UDP ${ss_port} (Shadowsocks 2022)")
+            case ",${tcp_list}," in *,"${ss_port}",*) ;; *) tcp_list="${tcp_list:+${tcp_list},}${ss_port}" ;; esac
+            case ",${udp_list}," in *,"${ss_port}",*) ;; *) udp_list="${udp_list:+${udp_list},}${ss_port}" ;; esac
+        fi
+        if [[ -n "${ss_aes_inbound_json:-}" && "${ss_aes_port:-}" =~ ^[0-9]+$ ]]; then
+            lines+=("  - TCP/UDP ${ss_aes_port} (Shadowsocks aes-256-gcm)")
+            case ",${tcp_list}," in *,"${ss_aes_port}",*) ;; *) tcp_list="${tcp_list:+${tcp_list},}${ss_aes_port}" ;; esac
+            case ",${udp_list}," in *,"${ss_aes_port}",*) ;; *) udp_list="${udp_list:+${udp_list},}${ss_aes_port}" ;; esac
+        fi
+        if [[ -n "${hy2_inbound_json:-}" && "${hy2_port:-}" =~ ^[0-9]+$ ]]; then
+            lines+=("  - UDP ${hy2_port} (Hysteria2)")
+            case ",${udp_list}," in *,"${hy2_port}",*) ;; *) udp_list="${udp_list:+${udp_list},}${hy2_port}" ;; esac
+        fi
+        if [[ "${socks_port:-}" =~ ^[0-9]+$ ]]; then
+            lines+=("  - TCP/UDP ${socks_port} (SOCKS5)")
+            case ",${tcp_list}," in *,"${socks_port}",*) ;; *) tcp_list="${tcp_list:+${tcp_list},}${socks_port}" ;; esac
+            case ",${udp_list}," in *,"${socks_port}",*) ;; *) udp_list="${udp_list:+${udp_list},}${socks_port}" ;; esac
+        fi
+    fi
+    if [[ "${realm_mode:-0}" -eq 1 && -n "${realm_listen:-}" ]]; then
+        realm_port="${realm_listen##*:}"
+        if [[ "$realm_port" =~ ^[0-9]+$ ]]; then
+            lines+=("  - TCP/UDP ${realm_port} (Realm)")
+            case ",${tcp_list}," in *,"${realm_port}",*) ;; *) tcp_list="${tcp_list:+${tcp_list},}${realm_port}" ;; esac
+            case ",${udp_list}," in *,"${realm_port}",*) ;; *) udp_list="${udp_list:+${udp_list},}${realm_port}" ;; esac
+        fi
+    fi
+
+    [[ ${#lines[@]} -gt 0 ]] || return 0
+    info "需要放行的防火墙端口 / Firewall ports to allow:"
+    for line in "${lines[@]}"; do
+        display_result "$line"
+    done
+    [[ -n "$tcp_list" ]] && display_result "  TCP: ${tcp_list}"
+    [[ -n "$udp_list" ]] && display_result "  UDP: ${udp_list}"
+    return 0
+}
+
 output_results() {
     # Chrome offers the ML-KEM key share required by current REALITY servers.
     fingerprint="chrome"
     check_service_status || return 1
     if [[ "$realm_only" -eq 1 ]]; then
         print_service_commands "$REALM_SERVICE_NAME" "$REALM_SERVICE_NAME_ALPINE"
+        output_firewall_ports
         return
     fi
     prepare_node_identity
@@ -3275,6 +3324,7 @@ output_results() {
     info "连接信息 / Connection details: $URL_FILE"
     info "日志 / Log: $LOG_FILE"
     print_service_commands "$runtime_xray_service" "$runtime_xray_service_alpine"
+    output_firewall_ports
 }
 
 
@@ -3354,6 +3404,7 @@ main() {
             patch_existing_xray_config || return 1
             commit_share_output || return 1
             info "SOCKS5入站添加完成 / SOCKS5 inbound added."
+            output_firewall_ports
             return 0
         fi
     fi

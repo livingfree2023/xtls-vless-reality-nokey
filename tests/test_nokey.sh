@@ -1074,6 +1074,13 @@ if command -v jq >/dev/null 2>&1 && command -v yq >/dev/null 2>&1; then
     grep -q "hysteria2://${hy2_password}@192.0.2.10:${hy2_port}/?sni=example.com&insecure=1&pinSHA256=${hy2_pin_sha256}#" "$URL_FILE" || exit 1
     grep -q "hysteria2://${hy2_password}@\[2001:db8::10\]:${hy2_port}/?sni=example.com&insecure=1&pinSHA256=${hy2_pin_sha256}#" "$URL_FILE" || exit 1
     grep -q "fingerprint: ${hy2_pin_sha256}" "$URL_FILE" || exit 1
+    fw_out="$(output_firewall_ports)"
+    grep -q "TCP ${port} (VLESS REALITY)" <<< "$fw_out" || exit 1
+    grep -q "TCP/UDP ${ss_port} (Shadowsocks 2022)" <<< "$fw_out" || exit 1
+    grep -q "TCP/UDP ${ss_aes_port} (Shadowsocks aes-256-gcm)" <<< "$fw_out" || exit 1
+    grep -q "UDP ${hy2_port} (Hysteria2)" <<< "$fw_out" || exit 1
+    grep -q "TCP: ${port},${ss_port},${ss_aes_port}" <<< "$fw_out" || exit 1
+    grep -q "UDP: ${ss_port},${ss_aes_port},${hy2_port}" <<< "$fw_out" || exit 1
     output_default_shadowsocks >/dev/null
     grep -q 'ss://.*@\[2001:db8::10\]' "$URL_FILE"
   ); then
