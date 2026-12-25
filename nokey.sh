@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.53"
+readonly SCRIPT_VERSION="2026.54"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -23,7 +23,7 @@ readonly REALITY_TARGET_CANDIDATES=(
 # Per-candidate probe timeout (seconds) for the SNI scan.
 readonly REALITY_SCAN_TIMEOUT=5
 readonly GITHUB_URL="https://github.com/livingfree2023/nokey"
-readonly GITHUB_CMD="bash <(curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/heads/main/nokey.sh)"
+readonly GITHUB_CMD="curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/heads/main/nokey.sh -o /tmp/nokey.sh && bash /tmp/nokey.sh"
 readonly SERVICE_NAME="nokey.service"
 readonly SERVICE_NAME_ALPINE="nokey"
 readonly XRAY_SERVICE_USER="nobody"
