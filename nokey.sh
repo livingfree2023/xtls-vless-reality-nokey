@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.52"
+readonly SCRIPT_VERSION="2026.53"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -1479,6 +1479,7 @@ show_feature_menu() {
         display_result "6) Enable BBR"
         display_result "7) Get SSL certificate with acme.sh"
         display_result "8) Install Hysteria2 server"
+        display_result "9) Configure monthly traffic quota"
         display_result "0) 退出 / Exit"
         read -r -p "Select an option: " choice <&3 || break
         case "$choice" in
@@ -1521,6 +1522,10 @@ show_feature_menu() {
                 fi
                 run_feature_script hysteria2.sh "--domain=$hysteria_domain"
                 unset HYSTERIA_CF_TOKEN
+                break
+                ;;
+            9)
+                run_feature_script nokey-quota.sh enable "--config=$xray_config_path"
                 break
                 ;;
             0) break ;;
@@ -3426,6 +3431,10 @@ main() {
         log_info "event=egress_detected ipv4=${egress_ipv4_available:-unknown} ipv6=${egress_ipv6_available:-unknown}"
         install_xray || return 1
         configure_xray || return 1
+        if [[ "$keepconfig" -ne 1 ]]; then
+            run_feature_script nokey-quota.sh enable "--config=$xray_config_path" --skip-if-unlimited || \
+                warn "流量配额设置跳过，可稍后运行 nokey-quota.sh / Traffic quota setup skipped."
+        fi
         enable_bbr
         add_alias_if_missing
     fi

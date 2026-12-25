@@ -14,6 +14,8 @@ readonly QUOTA_DEFAULT_INTERVAL=5
 readonly QUOTA_CRON_MARKER="# nokey-quota"
 readonly QUOTA_CRON_FILE="/etc/cron.d/nokey-quota"
 readonly QUOTA_ALPINE_CRONTAB="/etc/crontabs/root"
+readonly QUOTA_INSTALLED_SCRIPT="/usr/local/bin/nokey-quota.sh"
+readonly QUOTA_SCRIPT_URL="https://raw.githubusercontent.com/livingfree2023/nokey/refs/heads/main/nokey-quota.sh"
 readonly QUOTA_XRAY_BIN="xray"
 
 quota_script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,6 +40,7 @@ quota_reset_day=""
 quota_interval=""
 quota_api_port=""
 quota_non_interactive=0
+quota_skip_if_unlimited=0
 quota_lock_dir=""
 quota_lock_fd=""
 
@@ -63,6 +66,7 @@ Options:
   --config=PATH     Xray config path (default: /usr/local/etc/nokey/nokey.yaml)
   --state=PATH      Quota state ledger path (default: /usr/local/etc/nokey/quota.json)
   -y, --yes         Skip interactive prompts and use defaults
+  --skip-if-unlimited  Exit without enabling API/cron when limit is 0
 EOF
     return "$code"
 }
@@ -76,6 +80,7 @@ quota_parse_args() {
     quota_interval=""
     quota_api_port=""
     quota_non_interactive=0
+    quota_skip_if_unlimited=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -106,6 +111,9 @@ quota_parse_args() {
                 ;;
             -y|--yes)
                 quota_non_interactive=1
+                ;;
+            --skip-if-unlimited)
+                quota_skip_if_unlimited=1
                 ;;
             -h|--help)
                 quota_command="help"
@@ -450,6 +458,33 @@ restart_matching_xray_service() {
     fi
 }
 
+ensure_persistent_quota_script() {
+    local src="${BASH_SOURCE[0]}"
+    local dir=""
+
+    case "$src" in
+        /dev/fd/*|/proc/*/fd/*|"")
+            dir="$(dirname "$QUOTA_INSTALLED_SCRIPT")"
+            mkdir -p "$dir" || return 1
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL "$QUOTA_SCRIPT_URL" -o "$QUOTA_INSTALLED_SCRIPT" && chmod 755 "$QUOTA_INSTALLED_SCRIPT" || return 1
+            else
+                error "无法下载持久化脚本 / curl is required to install $QUOTA_INSTALLED_SCRIPT"
+                return 1
+            fi
+            printf '%s\n' "$QUOTA_INSTALLED_SCRIPT"
+            return 0
+            ;;
+        *)
+            if [[ -f "$src" ]]; then
+                printf '%s/%s\n' "$(cd "$(dirname "$src")" && pwd)" "$(basename "$src")"
+                return 0
+            fi
+            ;;
+    esac
+    return 1
+}
+
 install_quota_cron() {
     local interval="$1"
     local script_path="$2"
@@ -606,7 +641,7 @@ ensure_api_and_tags_in_config() {
 
 quota_cmd_enable() {
     local limit_gb="" reset_day="" interval="" api_port="" limit_bytes="" period_id="" state_json=""
-    local self_path=""
+    local self_path="" is_unlimited=0
 
     limit_gb="$quota_limit_gb"
     if [[ -z "$limit_gb" ]]; then
@@ -614,16 +649,25 @@ quota_cmd_enable() {
     fi
     validate_limit_gb "$limit_gb" || { error "无效的流量上限 / Invalid --limit-gb: $limit_gb"; return 1; }
 
+    if awk -v g="$limit_gb" 'BEGIN { exit !(g == 0) }'; then
+        is_unlimited=1
+    fi
+    if [[ "$is_unlimited" -eq 1 && "$quota_skip_if_unlimited" -eq 1 ]]; then
+        info "已跳过流量限制（默认不限流）/ Traffic quota skipped (unlimited). Run nokey-quota.sh enable later if needed."
+        return 0
+    fi
+
     reset_day="$quota_reset_day"
     if [[ -z "$reset_day" ]]; then
-        reset_day="$(prompt_with_default "每月重置日 (1-31) / Monthly reset day (1-31)" "$QUOTA_DEFAULT_RESET_DAY")"
+        if [[ "$is_unlimited" -eq 1 ]]; then
+            reset_day="$QUOTA_DEFAULT_RESET_DAY"
+        else
+            reset_day="$(prompt_with_default "每月重置日 (1-31) / Monthly reset day (1-31)" "$QUOTA_DEFAULT_RESET_DAY")"
+        fi
     fi
     validate_reset_day "$reset_day" || { error "重置日必须是 1-31 / Invalid --reset-day: $reset_day"; return 1; }
 
-    interval="$quota_interval"
-    if [[ -z "$interval" ]]; then
-        interval="$(prompt_with_default "采样间隔 分钟 (1-59) / Sampling interval minutes (1-59)" "$QUOTA_DEFAULT_INTERVAL")"
-    fi
+    interval="${quota_interval:-$QUOTA_DEFAULT_INTERVAL}"
     validate_interval "$interval" || { error "采样间隔必须是 1-59 / Invalid --interval: $interval"; return 1; }
 
     api_port="${quota_api_port:-$QUOTA_DEFAULT_API_PORT}"
@@ -686,7 +730,7 @@ quota_cmd_enable() {
         restart_matching_xray_service "$quota_config_path" || return 1
     fi
 
-    self_path="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+    self_path="$(ensure_persistent_quota_script)" || return 1
     install_quota_cron "$interval" "$self_path" "$quota_config_path" "$quota_state_path" || return 1
 
     log_info "event=quota_enabled api_addr=$quota_effective_api_addr limit_bytes=$limit_bytes reset_day=$reset_day interval=$interval"
@@ -920,7 +964,6 @@ quota_cmd_disable() {
 }
 
 main() {
-    init_log_output || true
     quota_parse_args "$@" || return 1
     case "$quota_command" in
         enable)  quota_cmd_enable ;;

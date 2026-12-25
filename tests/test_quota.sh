@@ -178,8 +178,14 @@ ensure_api_and_tags_in_config "$untagged_cfg" 10085
 ensure_api_and_tags_in_config "$untagged_cfg" 10085
 [[ "$quota_config_changed" -eq 0 ]]
 
-# --- 7. nokey.sh generated YAML includes nokey-reality tag ---
+# --- 7. nokey.sh generated YAML includes nokey-reality tag & invokes nokey-quota.sh ---
 [[ "$REALITY_TAG" == "nokey-reality" ]]
 grep -q 'tag: \${REALITY_TAG}' "$quota_test_dir/../nokey.sh"
+grep -q 'run_feature_script nokey-quota.sh enable' "$quota_test_dir/../nokey.sh"
+
+# --- 8. --skip-if-unlimited skips cleanly when limit is 0 ---
+quota_parse_args enable --limit-gb=0 --skip-if-unlimited --config="$fixture_dir/nonexistent.yaml" --state="$fixture_dir/nonexistent-state.json" -y
+quota_cmd_enable
+[[ ! -f "$fixture_dir/nonexistent-state.json" ]]
 
 printf 'PASS: tests/test_quota.sh\n'

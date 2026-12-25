@@ -958,6 +958,7 @@ if (
   egress_ipv6_available=0
   # Exercise the main dispatch on macOS too, where /etc/os-release is absent.
   : > "$addsocks_main_dir/os-release"
+  run_feature_script() { :; }
   eval "$(declare -f main | sed "s@/etc/os-release@$addsocks_main_dir/os-release@g")"
   main --addsocks >/dev/null
   [[ "$(cat "$addsocks_main_dir/steps")" == $'install\nconfigure' ]]
