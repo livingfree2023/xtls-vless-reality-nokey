@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.54"
+readonly SCRIPT_VERSION="2026.55"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -1172,7 +1172,7 @@ install_xray() {
     if [ "$ID" = "alpine" ] || [ "$ID_LIKE" = "alpine" ]; then
         log_info "安装OpenRC服务 / Installing OpenRC service: /etc/init.d/${SERVICE_NAME_ALPINE}"
         log_verbose "Downloading service file: ${GITHUB_NOKEY_RC_URL} -> ${nokey_rc_tmp}"
-        run_logged download curl -fSL "${GITHUB_NOKEY_RC_URL}" -o "${nokey_rc_tmp}" || { task_fail; error "下载nokey.rc失败 / Failed to download nokey.rc"; exit 1; }
+        run_logged download curl -fSL --retry 3 --retry-delay 2 --connect-timeout 10 "${GITHUB_NOKEY_RC_URL}" -o "${nokey_rc_tmp}" || { task_fail; error "下载nokey.rc失败 / Failed to download nokey.rc"; exit 1; }
         configure_openrc_crash_restart "${nokey_rc_tmp}" >> "$LOG_FILE" 2>&1 || { task_fail; error "配置nokey崩溃自动重启失败 / Failed to configure nokey crash restart"; exit 1; }
         sed -e "s@/usr/local/etc/nokey/nokey\\.json@${xray_config_path}@g" \
             -e "s@/usr/local/etc/nokey/nokey\\.yaml@${xray_config_path}@g" \
@@ -1190,7 +1190,7 @@ install_xray() {
     else
         log_info "安装systemd服务 / Installing systemd service: /etc/systemd/system/${SERVICE_NAME}"
         log_verbose "Downloading service file: ${GITHUB_NOKEY_SERVICE_URL} -> ${nokey_service_tmp}"
-        run_logged download curl -fSL "${GITHUB_NOKEY_SERVICE_URL}" -o "${nokey_service_tmp}" || { task_fail; error "下载nokey.service失败 / Failed to download nokey.service"; exit 1; }
+        run_logged download curl -fSL --retry 3 --retry-delay 2 --connect-timeout 10 "${GITHUB_NOKEY_SERVICE_URL}" -o "${nokey_service_tmp}" || { task_fail; error "下载nokey.service失败 / Failed to download nokey.service"; exit 1; }
         # shellcheck disable=SC2016
         sed -e "s/\\\$INSTALL_USER/${XRAY_SERVICE_USER}/g" \
             -e "s@/usr/local/etc/nokey/nokey\\.json@${xray_config_path}@g" \
@@ -2732,7 +2732,7 @@ install_realm() {
     if [ "$ID" = "alpine" ] || [ "$ID_LIKE" = "alpine" ]; then
         log_info "安装OpenRC服务 / Installing OpenRC service: /etc/init.d/${REALM_SERVICE_NAME_ALPINE}"
         log_verbose "Downloading service file: ${GITHUB_REALM_RC_URL} -> ${realm_rc_tmp}"
-        run_logged download curl -fSL "${GITHUB_REALM_RC_URL}" -o "${realm_rc_tmp}" || { task_fail; error "下载realm.rc失败 / Failed to download realm.rc"; exit 1; }
+        run_logged download curl -fSL --retry 3 --retry-delay 2 --connect-timeout 10 "${GITHUB_REALM_RC_URL}" -o "${realm_rc_tmp}" || { task_fail; error "下载realm.rc失败 / Failed to download realm.rc"; exit 1; }
         configure_openrc_crash_restart "${realm_rc_tmp}" >> "$LOG_FILE" 2>&1 || { task_fail; error "配置realm崩溃自动重启失败 / Failed to configure realm crash restart"; exit 1; }
         install -m 755 "${realm_rc_tmp}" /etc/init.d/"$REALM_SERVICE_NAME_ALPINE" >> "$LOG_FILE" 2>&1 || { task_fail; error "安装/etc/init.d/$REALM_SERVICE_NAME_ALPINE失败 / Failed to install /etc/init.d/$REALM_SERVICE_NAME_ALPINE"; exit 1; }
         rm -f "${realm_rc_tmp}" >> "$LOG_FILE" 2>&1
@@ -2741,7 +2741,7 @@ install_realm() {
     else
         log_info "安装systemd服务 / Installing systemd service: /etc/systemd/system/${REALM_SERVICE_NAME}"
         log_verbose "Downloading service file: ${GITHUB_REALM_SERVICE_URL} -> ${realm_service_tmp}"
-        run_logged download curl -fSL "${GITHUB_REALM_SERVICE_URL}" -o "${realm_service_tmp}" || { task_fail; error "下载realm.service失败 / Failed to download realm.service"; exit 1; }
+        run_logged download curl -fSL --retry 3 --retry-delay 2 --connect-timeout 10 "${GITHUB_REALM_SERVICE_URL}" -o "${realm_service_tmp}" || { task_fail; error "下载realm.service失败 / Failed to download realm.service"; exit 1; }
         configure_systemd_crash_restart "${realm_service_tmp}" >> "$LOG_FILE" 2>&1 || { task_fail; error "配置realm崩溃自动重启失败 / Failed to configure realm crash restart"; exit 1; }
         cp "${realm_service_tmp}" /etc/systemd/system/"$REALM_SERVICE_NAME" || { task_fail; error "写入/etc/systemd/system/$REALM_SERVICE_NAME失败 / Failed to write /etc/systemd/system/$REALM_SERVICE_NAME"; exit 1; }
         rm -f "${realm_service_tmp}" >> "$LOG_FILE" 2>&1
