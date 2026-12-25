@@ -339,23 +339,29 @@ read_config_as_json() {
 write_config_from_json() {
     local cfg="$1"
     local json_content="$2"
-    local stage="" backup="" cfg_dir="" cfg_format="json" orig_owner=""
+    local stage_base="" stage="" backup="" cfg_dir="" cfg_format="json" orig_owner=""
 
     cfg_dir="$(dirname "$cfg")"
     mkdir -p "$cfg_dir" || return 1
-    stage="$(mktemp "${cfg}.quota.stage.XXXXXX")" || return 1
-    chmod 600 "$stage" || { rm -f "$stage"; return 1; }
-
     case "$cfg" in
-        *.yaml|*.yml)
-            cfg_format="yaml"
+        *.yaml|*.yml) cfg_format="yaml" ;;
+        *) cfg_format="json" ;;
+    esac
+
+    # Xray 26.x validates config file extensions even when -format is supplied.
+    stage_base="$(mktemp "${cfg}.quota.stage.XXXXXX")" || return 1
+    chmod 600 "$stage_base" || { rm -f "$stage_base"; return 1; }
+    stage="${stage_base}.${cfg_format}"
+    mv -f "$stage_base" "$stage" || { rm -f "$stage_base"; return 1; }
+
+    case "$cfg_format" in
+        yaml)
             if ! require_xray_yaml_tool || ! printf '%s\n' "$json_content" | "$xray_yaml_tool_path" -p=json -o=yaml '.' - > "$stage"; then
                 rm -f "$stage"
                 return 1
             fi
             ;;
         *)
-            cfg_format="json"
             if ! printf '%s\n' "$json_content" | jq '.' > "$stage"; then
                 rm -f "$stage"
                 return 1
@@ -363,7 +369,7 @@ write_config_from_json() {
             ;;
     esac
 
-    if ! "$QUOTA_XRAY_BIN" run -test -format="$cfg_format" -c "$stage" >/dev/null 2>>"$LOG_FILE"; then
+    if ! "$QUOTA_XRAY_BIN" run -test -format="$cfg_format" -c "$stage" >>"$LOG_FILE" 2>&1; then
         rm -f "$stage"
         error "Xray 配置校验失败，已放弃写入 / Xray config validation failed; aborting write."
         return 1
