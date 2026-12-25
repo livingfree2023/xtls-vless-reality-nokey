@@ -24,6 +24,7 @@ Fedora, AlmaLinux.
 - `specs/2026-11-25-utf8-locale/`: verified UTF-8 locale preparation and base jq dependency.
 - `specs/2026-11-25-domain-routing-presets/`: AI/YouTube rules and commented family alternatives.
 - `specs/2026-12-23-hy2-firewall-rename/`: `freedom` firewall block migration, default Hysteria2 inbound on fresh installs, and `log.nokey`/`url.nokey` rename.
+- `specs/2026-12-24-traffic-quota/`: single-user monthly traffic quota manager (`nokey-quota.sh`) using Xray `StatsService`/`HandlerService` delta (`-reset`) persistence.
 
 ## Non-negotiables
 

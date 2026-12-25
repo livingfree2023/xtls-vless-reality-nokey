@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.51"
+readonly SCRIPT_VERSION="2026.52"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -1911,7 +1911,8 @@ build_xray_config() {
 log:
   loglevel: error
 inbounds:
-  - port: ${port}
+  - tag: ${REALITY_TAG}
+    port: ${port}
     protocol: vless
     settings:
       clients:
