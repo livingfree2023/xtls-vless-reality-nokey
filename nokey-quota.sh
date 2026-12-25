@@ -339,7 +339,7 @@ read_config_as_json() {
 write_config_from_json() {
     local cfg="$1"
     local json_content="$2"
-    local stage="" backup="" cfg_dir=""
+    local stage="" backup="" cfg_dir="" cfg_format="json" orig_owner=""
 
     cfg_dir="$(dirname "$cfg")"
     mkdir -p "$cfg_dir" || return 1
@@ -348,12 +348,14 @@ write_config_from_json() {
 
     case "$cfg" in
         *.yaml|*.yml)
+            cfg_format="yaml"
             if ! require_xray_yaml_tool || ! printf '%s\n' "$json_content" | "$xray_yaml_tool_path" -p=json -o=yaml '.' - > "$stage"; then
                 rm -f "$stage"
                 return 1
             fi
             ;;
         *)
+            cfg_format="json"
             if ! printf '%s\n' "$json_content" | jq '.' > "$stage"; then
                 rm -f "$stage"
                 return 1
@@ -361,7 +363,7 @@ write_config_from_json() {
             ;;
     esac
 
-    if ! "$QUOTA_XRAY_BIN" run -test -c "$stage" >/dev/null 2>&1; then
+    if ! "$QUOTA_XRAY_BIN" run -test -format="$cfg_format" -c "$stage" >/dev/null 2>>"$LOG_FILE"; then
         rm -f "$stage"
         error "Xray 配置校验失败，已放弃写入 / Xray config validation failed; aborting write."
         return 1
@@ -371,6 +373,11 @@ write_config_from_json() {
         backup="${cfg}.quota.bak"
         if cp -f "$cfg" "$backup" 2>/dev/null; then
             chmod 600 "$backup" 2>/dev/null || true
+        fi
+        # Preserve original owner/group (e.g. nobody:root) so non-root Xray can read it.
+        orig_owner="$(stat -c '%u:%g' "$cfg" 2>/dev/null || stat -f '%u:%g' "$cfg" 2>/dev/null || true)"
+        if [[ -n "$orig_owner" ]]; then
+            chown "$orig_owner" "$stage" 2>/dev/null || true
         fi
     fi
 
