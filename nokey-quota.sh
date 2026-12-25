@@ -9,7 +9,8 @@ readonly QUOTA_DEFAULT_CONFIG="/usr/local/etc/nokey/nokey.yaml"
 readonly QUOTA_DEFAULT_STATE="/usr/local/etc/nokey/quota.json"
 readonly QUOTA_DEFAULT_API_PORT=10085
 readonly QUOTA_DEFAULT_LIMIT_GB=0
-readonly QUOTA_DEFAULT_RESET_DAY=1
+QUOTA_DEFAULT_RESET_DAY="$((10#$(date +%d)))"
+readonly QUOTA_DEFAULT_RESET_DAY
 readonly QUOTA_DEFAULT_INTERVAL=5
 readonly QUOTA_CRON_MARKER="# nokey-quota"
 readonly QUOTA_CRON_FILE="/etc/cron.d/nokey-quota"
@@ -60,7 +61,7 @@ Commands:
 
 Options:
   --limit-gb=N      Monthly limit in GB (0 = unlimited, default: 0)
-  --reset-day=D     Monthly reset day 1-31 (default: 1)
+  --reset-day=D     Monthly reset day 1-31 (default: today's day of month)
   --interval=M      Cron sampling interval in minutes 1-59 (default: 5)
   --api-port=P      Localhost API port 1-65535 (default: 10085)
   --config=PATH     Xray config path (default: /usr/local/etc/nokey/nokey.yaml)
@@ -662,7 +663,7 @@ quota_cmd_enable() {
         if [[ "$is_unlimited" -eq 1 ]]; then
             reset_day="$QUOTA_DEFAULT_RESET_DAY"
         else
-            reset_day="$(prompt_with_default "每月重置日 (1-31) / Monthly reset day (1-31)" "$QUOTA_DEFAULT_RESET_DAY")"
+            reset_day="$(prompt_with_default "每月重置日 (1-31, 默认今天) / Monthly reset day (1-31, default today)" "$QUOTA_DEFAULT_RESET_DAY")"
         fi
     fi
     validate_reset_day "$reset_day" || { error "重置日必须是 1-31 / Invalid --reset-day: $reset_day"; return 1; }
@@ -756,7 +757,7 @@ quota_cmd_set() {
 
     if [[ -n "$quota_reset_day" ]]; then
         validate_reset_day "$quota_reset_day" || { error "重置日必须是 1-31 / Invalid --reset-day: $quota_reset_day"; return 1; }
-        reset_day="$quota_reset_day"
+    reset_day="$quota_reset_day"
         updated="$(jq --argjson rd "$reset_day" '.reset_day = $rd' <<< "$updated")" || return 1
     fi
 

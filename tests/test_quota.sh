@@ -49,7 +49,8 @@ sample_stats='{
 # --- 3. Non-interactive defaults & Enter-for-default helper ---
 quota_non_interactive=1
 [[ "$(prompt_with_default "Limit" "$QUOTA_DEFAULT_LIMIT_GB")" == "0" ]]
-[[ "$(prompt_with_default "Reset" "$QUOTA_DEFAULT_RESET_DAY")" == "1" ]]
+[[ "$QUOTA_DEFAULT_RESET_DAY" == "$((10#$(date +%d)))" ]]
+[[ "$(prompt_with_default "Reset" "$QUOTA_DEFAULT_RESET_DAY")" == "$((10#$(date +%d)))" ]]
 [[ "$(prompt_with_default "Interval" "$QUOTA_DEFAULT_INTERVAL")" == "5" ]]
 
 # --- 4. Validation helpers ---
