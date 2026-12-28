@@ -62,7 +62,7 @@ curl -fsSL -o /usr/local/bin/nokey https://raw.githubusercontent.com/livingfree2
 
 ## منوی قابلیت‌ها و اسکریپت‌های مستقل
 
-اجرای `nokey` بدون پارامتر Xray VLESS Reality را به‌همراه BBR و FQ نصب می‌کند. دو ورودی Shadowsocks با روش‌های 2022-blake3-aes-128-gcm و aes-256-gcm و گذرواژه‌ها و درگاه‌های مستقل روی همهٔ رابط‌ها نیز در همان پیکربندی Xray اضافه می‌شود و پیوندها و تنظیمات Clash برای IPv4 و IPv6 عمومی شناسایی‌شده نمایش داده می‌شوند. گزینهٔ ۱ منو همین رفتار را دارد.
+اجرای `nokey` بدون پارامتر به‌طور پیش‌فرض فقط Xray VLESS Reality را به‌همراه BBR و FQ نصب می‌کند و پس از نصب VLESS، دربارهٔ افزودن ورودی‌های اختیاری Shadowsocks (با روش‌های 2022-blake3-aes-128-gcm و aes-256-gcm) و Hysteria2 داخلی Xray سؤال می‌کند (پیش‌فرض هر دو `N` است). با استفاده از سوئیچ‌های `--vless`، `--ss` و/یا `--hy2` دقیقاً همان پروتکل‌های انتخاب‌شده بدون پرسش نصب می‌شوند (مانند `nokey --vless`، `nokey --ss`، `nokey --hy2` یا `nokey --vless --ss --hy2`)، و با `-y` / `--yes` / `--non-interactive` همهٔ پرسش‌های تعاملی حتی در ترمینال TTY رد می‌شوند. گزینهٔ ۱ منو همین رفتار را دارد.
 
 ```bash
 nokey --menu

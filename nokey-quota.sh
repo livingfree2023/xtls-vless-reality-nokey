@@ -66,7 +66,7 @@ Options:
   --api-port=P      Localhost API port 1-65535 (default: 10085)
   --config=PATH     Xray config path (default: /usr/local/etc/nokey/nokey.yaml)
   --state=PATH      Quota state ledger path (default: /usr/local/etc/nokey/quota.json)
-  -y, --yes         Skip interactive prompts and use defaults
+  -y, --yes, --non-interactive  Skip interactive prompts and use defaults
   --skip-if-unlimited  Exit without enabling API/cron when limit is 0
 EOF
     return "$code"
@@ -110,7 +110,7 @@ quota_parse_args() {
             --state=*)
                 quota_state_path="${1#--state=}"
                 ;;
-            -y|--yes)
+            -y|--yes|--non-interactive)
                 quota_non_interactive=1
                 ;;
             --skip-if-unlimited)

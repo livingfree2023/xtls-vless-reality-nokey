@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.55"
+readonly SCRIPT_VERSION="2026.56"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -61,6 +61,7 @@ node_country=""
 caddy_mode=0
 reality_dest_port=443  # default port for REALITY destination (not the inbound port)
 dry_run=0
+non_interactive=0
 keepconfig=0
 remove_mode=0
 add_limiter_mode=0
@@ -92,6 +93,9 @@ socks_port=""
 socks_username=""
 socks_password=""
 socks_inbound_json=""
+vless_enabled=1
+ss_enabled=0
+hy2_enabled=0
 ss_port=""
 ss_password=""
 ss_inbound_json=""
@@ -111,6 +115,9 @@ arg_shortid_set=0
 arg_mldsa_set=0
 arg_mldsa65seed_set=0
 arg_mldsa65verify_set=0
+arg_vless_set=0
+arg_ss_set=0
+arg_hy2_set=0
 
 realm_mode=0
 realm_only=0
@@ -423,8 +430,8 @@ detect_caddy_config() {
 
     # Check if domain is a wildcard (starts with "*.")
     if [[ "${domain:0:2}" == "*." ]]; then
-        # If not running in an interactive terminal, fail with instructions
-        if [[ ! -t 0 ]]; then
+        # If not running in an interactive terminal or non-interactive mode is set, fail with instructions
+        if [[ ! -t 0 || "$non_interactive" -eq 1 ]]; then
             error "检测到泛域名 '$domain' 且未指定--domain，请通过--domain指定具体域名或在交互模式下运行 / Wildcard domain '$domain' detected and --domain not specified. Please provide a specific domain using --domain flag or run in interactive mode."
             exit 1
         fi
@@ -796,9 +803,20 @@ validate_keepconfig_conflicts() {
         return 0
     fi
 
-    if [[ "$arg_port_set" -eq 1 || "$arg_domain_set" -eq 1 || "$arg_uuid_set" -eq 1 || "$arg_shortid_set" -eq 1 || "$arg_mldsa_set" -eq 1 || "$arg_mldsa65seed_set" -eq 1 || "$arg_mldsa65verify_set" -eq 1 || "$addsocks_mode" -eq 1 ]]; then
+    if [[ "$arg_port_set" -eq 1 || "$arg_domain_set" -eq 1 || "$arg_uuid_set" -eq 1 || "$arg_shortid_set" -eq 1 || "$arg_mldsa_set" -eq 1 || "$arg_mldsa65seed_set" -eq 1 || "$arg_mldsa65verify_set" -eq 1 || "$arg_vless_set" -eq 1 || "$arg_ss_set" -eq 1 || "$arg_hy2_set" -eq 1 || "$addsocks_mode" -eq 1 ]]; then
         error "冲突：--keepconfig不能与配置参数或--addsocks同时使用 / Conflict: --keepconfig cannot be used with config arguments or --addsocks."
         error "使用--keepconfig时，所有运行参数将从${xray_config_path}读取 / When --keepconfig is set, all runtime values are loaded from ${xray_config_path}."
+        exit 1
+    fi
+}
+
+validate_protocol_option_conflicts() {
+    if [[ "$vless_enabled" -eq 0 ]] && [[ "$arg_port_set" -eq 1 || "$arg_uuid_set" -eq 1 || "$arg_shortid_set" -eq 1 || "$arg_mldsa_set" -eq 1 || "$arg_mldsa65seed_set" -eq 1 || "$arg_mldsa65verify_set" -eq 1 || "$caddy_mode" -eq 1 ]]; then
+        error "冲突：--port/--uuid/--shortid/--mldsa/--caddy 仅适用于VLESS，请同时指定 --vless / Conflict: --port/--uuid/--shortid/--mldsa/--caddy require VLESS; add --vless."
+        exit 1
+    fi
+    if [[ "$vless_enabled" -eq 0 && "$hy2_enabled" -eq 0 && "$arg_domain_set" -eq 1 ]]; then
+        error "冲突：--domain 仅适用于VLESS或Hysteria2 / Conflict: --domain requires --vless or --hy2."
         exit 1
     fi
 }
@@ -1301,7 +1319,11 @@ enable_bbr() {
 }
 
 show_banner() {
-    display_result "NoKey · Xray VLESS REALITY" "$cyan"
+    if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+        display_result "NoKey · Xray VLESS REALITY" "$cyan"
+    else
+        display_result "NoKey · Xray" "$cyan"
+    fi
     display_result "版本 / Version: $SCRIPT_VERSION"
     display_result "$GITHUB_URL"
 }
@@ -1359,6 +1381,15 @@ parse_args() {
           mldsa_enabled=1
           arg_mldsa_set=1
           ;;
+        --vless)
+          arg_vless_set=1
+          ;;
+        --ss)
+          arg_ss_set=1
+          ;;
+        --hy2)
+          arg_hy2_set=1
+          ;;
         --caddy)
           caddy_mode=1
           ;;
@@ -1408,6 +1439,9 @@ parse_args() {
         --dry-run)
           dry_run=1
           ;;
+        -y|--yes|--non-interactive)
+          non_interactive=1
+          ;;
         --menu)
           menu_mode=1
           ;;
@@ -1418,7 +1452,18 @@ parse_args() {
       esac
     done
 
+    if [[ "$arg_vless_set" -eq 1 || "$arg_ss_set" -eq 1 || "$arg_hy2_set" -eq 1 ]]; then
+        vless_enabled="$arg_vless_set"
+        ss_enabled="$arg_ss_set"
+        hy2_enabled="$arg_hy2_set"
+    else
+        vless_enabled=1
+        ss_enabled=0
+        hy2_enabled=0
+    fi
+
     validate_keepconfig_conflicts
+    validate_protocol_option_conflicts
     validate_patch_mode_conflicts
     validate_addsocks_conflicts
     if [[ "$default_route_mode" -eq 1 && ( "$remove_mode" -eq 1 || "$keepconfig" -eq 1 || "$realm_only" -eq 1 || "$add_limiter_mode" -eq 1 || "$change_sni_mode" -eq 1 || "$addsocks_mode" -eq 1 || "$menu_mode" -eq 1 ) ]]; then
@@ -1463,7 +1508,7 @@ show_feature_menu() {
     local hysteria_domain=""
     local hysteria_cf_token=""
 
-    if ! exec 3</dev/tty; then
+    if [[ "$non_interactive" -eq 1 ]] || ! exec 3</dev/tty; then
         error "--menu requires an interactive terminal / --menu需要交互式终端"
         return 1
     fi
@@ -1663,36 +1708,40 @@ initialize_variables() {
 
     initialize_ip_from_netstack
 
-    task_start "寻找一个合适的端口 / Find an Available Port"
-    if [[ -z $port ]]; then
-      # Prefer 443 when it is free or already owned by Xray, otherwise random
-      if is_port_reusable 443 xray "$SERVICE_NAME" "$SERVICE_NAME_ALPINE"; then
-        port=443
-      else
-        base=$((10000 + RANDOM % 50000))  # Start at a random offset
-        port_found=0
-        for i in $(seq 0 1000); do
-          port=$((base + i))
-          if ! (echo > /dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
-            port_found=1
-            break
+    if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+        task_start "寻找一个合适的端口 / Find an Available Port"
+        if [[ -z $port ]]; then
+          # Prefer 443 when it is free or already owned by Xray, otherwise random
+          if is_port_reusable 443 xray "$SERVICE_NAME" "$SERVICE_NAME_ALPINE"; then
+            port=443
+          else
+            base=$((10000 + RANDOM % 50000))  # Start at a random offset
+            port_found=0
+            for i in $(seq 0 1000); do
+              port=$((base + i))
+              if ! (echo > /dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
+                port_found=1
+                break
+              fi
+            done
+            if [[ $port_found -eq 0 ]]; then
+              task_fail
+              error "没有找到可用端口 / Could not find an unused port."
+              exit 1
+            fi
           fi
-        done
-        if [[ $port_found -eq 0 ]]; then
-          task_fail
-          error "没有找到可用端口 / Could not find an unused port."
-          exit 1
+          # info "\n找到一个空闲随机端口，如果有防火墙需要放行 / Random unused port found, if firewall enabled, add tcp rules for: ${cyan}$port${none}"
         fi
-      fi
-      # info "\n找到一个空闲随机端口，如果有防火墙需要放行 / Random unused port found, if firewall enabled, add tcp rules for: ${cyan}$port${none}"
+        task_done_with_info "$port"
     fi
-    task_done_with_info "$port"
 
-    # Default domain if not set (auto-scan SNI).
-    if [[ -z $domain ]]; then
-        pick_default_domain || true
-    else
-        info "用户指定了自己的SNI / User specified SNI: ${cyan}${domain}${none}"
+    # Default domain if not set (auto-scan SNI for VLESS REALITY or Hysteria2 masquerade).
+    if [[ "${vless_enabled:-1}" -eq 1 || "${hy2_enabled:-0}" -eq 1 ]]; then
+        if [[ -z $domain ]]; then
+            pick_default_domain || true
+        else
+            info "用户指定了自己的SNI / User specified SNI: ${cyan}${domain}${none}"
+        fi
     fi
 }
 
@@ -1900,22 +1949,17 @@ prepare_default_hysteria2_inbound() {
 
 build_xray_config() {
     build_default_route_settings || return 1
-    # info "网络栈netstack = ${cyan}${netstack}${none}"
-    # info "本机IP = ${cyan}${ip}${none}"
-    # info "端口Port = ${cyan}${port}${none}"
-    # info "用户UUID = ${cyan}${uuid}${none}"
-    # info "域名SNI = ${cyan}$domain${none}"
+    local has_any_inbound=0
+    local vless_inbound_yaml=""
 
-    # Randomize the REALITY fallback rate limit around 1 Mbps sustained / 2 Mbps
-    # burst (targets: 125000 / 250000 bytes-per-sec). Xray docs mandate
-    # randomization for one-click installers to avoid a fixed-rate fingerprint.
-    fallback_bytes_per_sec=$((125000 * (85 + RANDOM % 31) / 100))
-    fallback_burst_bytes_per_sec=$((250000 * (85 + RANDOM % 31) / 100))
-
-    reality_template=$(cat <<-EOF
-log:
-  loglevel: error
-inbounds:
+    if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+        has_any_inbound=1
+        # Randomize the REALITY fallback rate limit around 1 Mbps sustained / 2 Mbps
+        # burst (targets: 125000 / 250000 bytes-per-sec). Xray docs mandate
+        # randomization for one-click installers to avoid a fixed-rate fingerprint.
+        fallback_bytes_per_sec=$((125000 * (85 + RANDOM % 31) / 100))
+        fallback_burst_bytes_per_sec=$((250000 * (85 + RANDOM % 31) / 100))
+        vless_inbound_yaml=$(cat <<-EOF
   - tag: ${REALITY_TAG}
     port: ${port}
     protocol: vless
@@ -1947,6 +1991,17 @@ inbounds:
       enabled: true
       destOverride: [http, tls, quic]
       routeOnly: true
+EOF
+        )
+        if [[ "$mldsa_enabled" -eq 1 ]]; then
+            vless_inbound_yaml="$(printf '%s\n' "$vless_inbound_yaml" | sed '/privateKey:/a\        mldsa65Seed: "'"$mldsa65Seed"'"')"
+        fi
+    fi
+
+    reality_template=$(cat <<-EOF
+log:
+  loglevel: error
+inbounds:
 outbounds:
   - ${default_outbound_json}
   - protocol: freedom
@@ -1994,18 +2049,24 @@ routing:
       protocol: [bittorrent]
 EOF
     )
-    if [[ "$mldsa_enabled" -eq 1 ]]; then
-        reality_template="$(printf '%s\n' "$reality_template" | sed '/privateKey:/a\        mldsa65Seed: "'"$mldsa65Seed"'"')"
+    if [[ -n "$vless_inbound_yaml" ]]; then
+        reality_template="${reality_template/outbounds:/$vless_inbound_yaml
+outbounds:}"
     fi
     local inbound_json="" inbound_yaml="" inbound_entry=""
     for inbound_json in "$socks_inbound_json" "$ss_inbound_json" "$ss_aes_inbound_json" "$hy2_inbound_json"; do
         [[ -n "$inbound_json" ]] || continue
+        has_any_inbound=1
         require_xray_yaml_tool || return 1
         inbound_yaml="$(printf '%s\n' "$inbound_json" | "$xray_yaml_tool_path" -p=json -o=yaml '.' -)" || return 1
         inbound_entry="$(printf '%s\n' "$inbound_yaml" | sed '1s/^/  - /; 2,$s/^/    /')"
         reality_template="${reality_template/outbounds:/$inbound_entry
 outbounds:}"
     done
+    if [[ "$has_any_inbound" -ne 1 ]]; then
+        error "未启用任何入站协议 / No inbound protocols enabled."
+        return 1
+    fi
     local config_path="$xray_config_path"
     local config_dir=""
     task_start "快好了，手搓 / Configuring $config_path"
@@ -2071,7 +2132,7 @@ detect_egress_network() {
 
 select_default_route() {
     local selection=""
-    if [[ -z "$default_route_choice" ]] && ! { exec 3</dev/tty; } 2>/dev/null; then
+    if [[ -z "$default_route_choice" ]] && { [[ "$non_interactive" -eq 1 ]] || ! { exec 3</dev/tty; } 2>/dev/null; }; then
         display_result "需要交互终端；自动化请用 --default-route=4|6 / A terminal is required; use --default-route=4|6 for automation." >&2
         return 1
     fi
@@ -2296,21 +2357,87 @@ commit_xray_config() {
     return 1
 }
 
+prompt_optional_protocol() {
+    local prompt_text="$1"
+    local answer=""
+    if [[ "$non_interactive" -eq 1 ]] || ! { exec 3</dev/tty; } 2>/dev/null; then
+        return 1
+    fi
+    printf '%s [y/N]: ' "$prompt_text" >&2
+    IFS= read -r answer <&3 || answer=""
+    exec 3<&-
+    answer="$(printf '%s\n' "$answer" | awk '{$1=$1; print}')"
+    case "$answer" in
+        [yY]|[yY][eE][sS]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+prepare_selected_optional_inbounds() {
+    if [[ "$ss_enabled" -eq 1 ]]; then
+        task_start "生成Shadowsocks入站 / Generate Shadowsocks inbounds"
+        prepare_default_shadowsocks_inbound || { task_fail; return 1; }
+        task_done_with_info "ss2022=${ss_port}, aes=${ss_aes_port}"
+    fi
+    if [[ "$hy2_enabled" -eq 1 ]]; then
+        task_start "生成Hysteria2入站 / Generate Hysteria2 inbound"
+        prepare_default_hysteria2_inbound || { task_fail; return 1; }
+        task_done_with_info "port=${hy2_port}"
+    fi
+}
+
+prompt_and_install_optional_protocols() {
+    if [[ "$non_interactive" -eq 1 || "$arg_vless_set" -eq 1 || "$arg_ss_set" -eq 1 || "$arg_hy2_set" -eq 1 || "${vless_enabled:-1}" -eq 0 || "$ss_enabled" -eq 1 || "$hy2_enabled" -eq 1 ]]; then
+        log_info "event=optional_protocols vless=${vless_enabled:-1} ss=$ss_enabled hy2=$hy2_enabled prompted=0 non_interactive=$non_interactive"
+        return 0
+    fi
+    if prompt_optional_protocol "是否安装 Shadowsocks (SS 2022 + aes-256-gcm)? / Install Shadowsocks?"; then
+        ss_enabled=1
+    fi
+    if prompt_optional_protocol "是否安装 Hysteria2? / Install Hysteria2?"; then
+        hy2_enabled=1
+    fi
+    log_info "event=optional_protocols vless=${vless_enabled:-1} ss=$ss_enabled hy2=$hy2_enabled prompted=1 non_interactive=$non_interactive"
+    if [[ "$ss_enabled" -eq 1 || "$hy2_enabled" -eq 1 ]]; then
+        prepare_selected_optional_inbounds || return 1
+        build_xray_config || return 1
+        commit_xray_config "$pending_xray_config" || return 1
+        pending_xray_config=""
+    fi
+}
+
 configure_xray() {
     if [[ $keepconfig -eq 1 ]]; then
         initialize_ip_from_netstack
         load_runtime_vars_from_existing_config
         configure_xray_journald_logging || return 1
     else
+        if [[ "${vless_enabled:-1}" -eq 0 ]]; then
+            port=""
+            uuid=""
+            private_key=""
+            public_key=""
+            shortid=""
+        fi
+        ss_port=""
+        ss_password=""
+        ss_inbound_json=""
+        ss_aes_port=""
+        ss_aes_password=""
+        ss_aes_inbound_json=""
+        hy2_port=""
+        hy2_password=""
+        hy2_sni=""
+        hy2_pin_sha256=""
+        hy2_inbound_json=""
         if [[ -z "$egress_ipv4_available" || -z "$egress_ipv6_available" ]]; then
             detect_egress_network || { error "没有可用出口 / No reachable egress."; return 1; }
         fi
         initialize_variables
-        generate_crypto
-        prepare_default_shadowsocks_inbound || return 1
-        task_start "生成Hysteria2入站 / Generate Hysteria2 inbound"
-        prepare_default_hysteria2_inbound || { task_fail; return 1; }
-        task_done_with_info "port=${hy2_port}"
+        if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+            generate_crypto
+        fi
+        prepare_selected_optional_inbounds || return 1
         if [[ "$addsocks_mode" -eq 1 ]]; then
             task_start "生成SOCKS5入站 / Generate SOCKS5 inbound"
             prepare_socks_inbound || { task_fail; return 1; }
@@ -2319,6 +2446,7 @@ configure_xray() {
         build_xray_config || return 1
         commit_xray_config "$pending_xray_config" || return 1
         pending_xray_config=""
+        prompt_and_install_optional_protocols || return 1
     fi
 }
 
@@ -2874,6 +3002,9 @@ show_help() {
   display_result "  --domain=DOMAIN    设置SNI域名 (默认: www.amd.com) / Set SNI domain"
   display_result "  --uuid=STRING      设置UUID (默认: 自动生成) / Set UUID"
   display_result "  --mldsa            启用ML-DSA签名生成 (默认: 关闭) / Enable ML-DSA signature generation (default: off)"
+  display_result "  --vless            安装VLESS REALITY入站；指定任意协议开关时仅安装所选协议且不再询问 / Install VLESS REALITY inbound (protocol flags select exact protocols without prompting)"
+  display_result "  --ss               安装Shadowsocks入站(SS 2022 + aes-256-gcm)，不再询问 / Install Shadowsocks inbounds without prompting"
+  display_result "  --hy2              安装Hysteria2入站，不再询问 / Install Hysteria2 inbound without prompting"
   display_result "  --mldsa65Seed=STRING  设置ML-DSA-65私钥 (默认: 自动生成) / Set ML-DSA-65 private key"
   display_result "  --mldsa65Verify=STRING  设置ML-DSA-65公钥 (默认: 自动生成) / Set ML-DSA-65 public key"
   display_result "  --caddy            从运行的Caddy服务自动检测域名和端口 / Detect domain and port from Caddy service"
@@ -2888,6 +3019,7 @@ show_help() {
   display_result "  --listen=ADDRESS   设置Realm监听地址 (可选, 默认派生自远程端口) / Set Realm listen address (optional, defaults to remote port on any address)"
   display_result "  --remove           卸载Xray (和已安装的Realm) 与NoKey / Uninstall Xray (and Realm if installed) and NoKey"
   display_result "  --dry-run          仅预览安装动作，不写入系统 / Preview actions only"
+  display_result "  -y, --yes, --non-interactive  跳过所有交互询问并使用默认值 / Skip all interactive prompts and use defaults"
   display_result "  --menu             打开其他功能菜单 / Open the feature menu"
   display_result "  --help             显示此帮助信息 / Show this help message"
 
@@ -2952,7 +3084,11 @@ dry_run_preview() {
         info ""
     fi
 
-    info "${green}=== Xray (VLESS Reality) ===${none}"
+    if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+        info "${green}=== Xray (VLESS Reality) ===${none}"
+    else
+        info "${green}=== Xray ===${none}"
+    fi
     if [[ $realm_only -eq 1 ]]; then
         info "跳过Xray安装: --realm-only 模式 / Skipping Xray: --realm-only mode"
         task_done
@@ -2967,7 +3103,26 @@ dry_run_preview() {
     info "检测到系统 / Detected OS: ${os_family} | 架构 / Architecture: ${arch_name}"
 
     if [[ "$keepconfig" -ne 1 ]]; then
-        info "将添加SS 2022与aes-256-gcm入站 / Would add SS 2022 and aes-256-gcm inbounds"
+        if [[ "$arg_vless_set" -eq 0 && "$arg_ss_set" -eq 0 && "$arg_hy2_set" -eq 0 && "${vless_enabled:-1}" -eq 1 && "$ss_enabled" -eq 0 && "$hy2_enabled" -eq 0 ]]; then
+            if [[ "$non_interactive" -eq 1 ]]; then
+                info "非交互模式：仅安装VLESS REALITY，跳过所有交互询问 / Non-interactive mode: installs VLESS REALITY only and skips all interactive prompts"
+            else
+                info "默认仅安装VLESS REALITY；安装完成后将询问是否安装Shadowsocks与Hysteria2 (默认N，可用--vless/--ss/--hy2跳过询问) / Default installs VLESS REALITY only; will prompt for Shadowsocks and Hysteria2 after VLESS (default N; use --vless/--ss/--hy2 to skip prompts)"
+            fi
+        else
+            if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+                info "将添加VLESS REALITY入站 / Would add VLESS REALITY inbound"
+            fi
+            if [[ "$ss_enabled" -eq 1 ]]; then
+                info "将添加SS 2022与aes-256-gcm入站 / Would add SS 2022 and aes-256-gcm inbounds"
+            fi
+            if [[ "$hy2_enabled" -eq 1 ]]; then
+                info "将添加Hysteria2入站 / Would add Hysteria2 inbound"
+            fi
+            if [[ "$non_interactive" -eq 1 ]]; then
+                info "非交互模式：跳过所有交互询问 / Non-interactive mode: skips all interactive prompts"
+            fi
+        fi
     fi
 
     info "将创建目录 / Would create directories:"
@@ -3049,7 +3204,7 @@ country_flag() {
 prepare_node_identity() {
     local entered_name="" country=""
     node_base_name="$current_hostname"
-    if { exec 3</dev/tty; } 2>/dev/null; then
+    if [[ "$non_interactive" -ne 1 ]] && { exec 3</dev/tty; } 2>/dev/null; then
         display_result "节点名称 / Node name [$current_hostname]:" >&2
         IFS= read -r entered_name <&3 || entered_name=""
         exec 3<&-
@@ -3261,7 +3416,7 @@ output_firewall_ports() {
     local tcp_list="" udp_list="" realm_port="" line=""
 
     if [[ "${realm_only:-0}" -ne 1 ]]; then
-        if [[ "${port:-}" =~ ^[0-9]+$ ]]; then
+        if [[ "${vless_enabled:-1}" -eq 1 && "${port:-}" =~ ^[0-9]+$ ]]; then
             lines+=("  - TCP ${port} (VLESS REALITY)")
             case ",${tcp_list}," in *,"${port}",*) ;; *) tcp_list="${tcp_list:+${tcp_list},}${port}" ;; esac
         fi
@@ -3314,14 +3469,20 @@ output_results() {
         return
     fi
     prepare_node_identity
-    separator
-    display_result "Xray VLESS REALITY" "$green"
-    display_result "IP:Port → ${ip}:${port}"
-    display_result "UUID → ${uuid}"
-    separator
-    generate_share_links
-    generate_clash_config
-    generate_ipv6_variants
+    if [[ "${vless_enabled:-1}" -eq 1 ]]; then
+        separator
+        display_result "Xray VLESS REALITY" "$green"
+        display_result "IP:Port → ${ip}:${port}"
+        display_result "UUID → ${uuid}"
+        separator
+        generate_share_links
+        generate_clash_config
+        generate_ipv6_variants
+    else
+        separator
+        display_result "NoKey · Xray" "$green"
+        separator
+    fi
     output_default_shadowsocks
     output_default_hysteria2
     if [[ "$addsocks_mode" -eq 1 ]]; then
@@ -3432,7 +3593,11 @@ main() {
         install_xray || return 1
         configure_xray || return 1
         if [[ "$keepconfig" -ne 1 ]]; then
-            run_feature_script nokey-quota.sh enable "--config=$xray_config_path" --skip-if-unlimited || \
+            local quota_args=(enable "--config=$xray_config_path" --skip-if-unlimited)
+            if [[ "$non_interactive" -eq 1 ]]; then
+                quota_args+=(--yes)
+            fi
+            run_feature_script nokey-quota.sh "${quota_args[@]}" || \
                 warn "流量配额设置跳过，可稍后运行 nokey-quota.sh / Traffic quota setup skipped."
         fi
         enable_bbr

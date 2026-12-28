@@ -2,7 +2,7 @@
 
 `nokey.sh` owns Xray installation, REALITY template generation and focused configuration patches. Feature entrypoints cover Realm, SOCKS, WARP, BBR, ACME and Hysteria2. Shared terminal/logging functions live in `nokey-common.sh`; machine-readable helper stdout must remain free of UI messages.
 
-Fresh Reality installs always include wildcard Shadowsocks 2022 and aes-256-gcm TCP/UDP inbounds on independent ports. All inbounds use the same Xray service and staged validation/rollback path. SS sharing uses detected public IPv4/IPv6 endpoints rather than local interface addresses and prints a red relay-use warning. NAT ingress still depends on upstream mapping.
+Fresh installs deploy VLESS REALITY only by default, then prompt interactively via `/dev/tty` after VLESS starts for optional Shadowsocks (SS 2022 + aes-256-gcm TCP/UDP) and Xray built-in Hysteria2 (UDP) inbounds (both default `N`; non-interactive runs default `N`). Passing any protocol switch (`--vless`, `--ss`, `--hy2`) enables explicit selection mode, installing only the requested protocol(s) during the initial config build and skipping protocol prompts (e.g. `--ss` installs SS only, `--hy2` installs Hysteria2 only, `--vless --ss` installs VLESS + SS); passing `-y` / `--yes` / `--non-interactive` skips all interactive prompts (optional protocols, traffic quota, and node name) even when running inside a controlling TTY. All inbounds use the same Xray service and staged validation/rollback path. SS sharing uses detected public IPv4/IPv6 endpoints rather than local interface addresses and prints a red relay-use warning. NAT ingress still depends on upstream mapping.
 
 ## Configuration flow
 

@@ -16,7 +16,7 @@
 
 实测可在 Alpine Pod（64MB RAM）环境跑起来，适合超低内存场景。
 
-默认不带参数直接从新机器开始安装 Xray VLESS Reality；同时会在同一 Xray 配置中自动加入 Shadowsocks 2022、aes-256-gcm Shadowsocks 与 Hysteria2 入站。魔改功能为
+默认不带参数从新机器开始安装 Xray VLESS Reality；安装完 VLESS 后会依次询问是否额外添加 Shadowsocks（SS 2022 + aes-256-gcm）与 Hysteria2 入站（默认均为 `N`），也可通过 `--vless` / `--ss` / `--hy2` 开关精确选择要安装的协议且不再询问。魔改功能为
 1. 自动跳过不必要的系统环境更新
 2. 自动跳过不必要的geodata更新（--force参数可强制更新）
 3. 按照官方命令生成UUID/KeyPair
@@ -77,7 +77,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/he
 
 脚本安装的 `yq` 位于 `/usr/local/libexec/nokey/yq`。安装后会在已有的 `~/.bashrc` 和 `~/.zshrc` 中加入 PATH 设置；新开终端即可直接运行 `yq`，当前终端需执行 `source ~/.bashrc` 或 `source ~/.zshrc`。
 
-默认安装（含无参数启动及带参数新装）会自动将 Reality、Shadowsocks 2022、aes-256-gcm Shadowsocks 与 Hysteria2 作为四个入站写入同一 Xray 配置，不要求本机有公网 IPv6。两种 SS 分别使用 `2022-blake3-aes-128-gcm` 和 `aes-256-gcm`，使用独立随机端口与密码，监听所有网卡；Hysteria2 使用独立随机 UDP 端口、随机密码与 `xray tls cert` 生成的自签证书（内联写入配置，按检测到的公网 IPv4、IPv6 输出带 `pinSHA256` 的 `hysteria2://` 链接与 Clash.meta 配置）。配置经 Xray 校验并成功重启后，按检测到的公网 IPv4、IPv6 分别输出 `ss://` 链接与 Clash 配置，并以红色提示「SS 连接不可过GFW！只能做为中转落地使用」。容器或 NAT 环境仍需上游放行或映射相应端口。
+默认安装（不带协议开关）仅写入 VLESS Reality 单个入站；装完 VLESS 并启动后，会依次询问是否安装 Shadowsocks 与 Hysteria2（默认均为 `N`，无交互终端时自动跳过）。如需精确选择协议并跳过协议询问，可使用同级开关 `--vless`、`--ss`、`--hy2` 任意组合（例如 `nokey --vless` 仅装 VLESS，`nokey --ss` 仅装 SS，`nokey --hy2` 仅装 Hysteria2，`nokey --vless --ss` 装 VLESS + SS，`nokey --vless --ss --hy2` 三者全装）；如需在带 TTY 的终端里跳过**全部**交互询问（含协议、流量配额和节点名称，全部取默认值），可额外加上 `-y` / `--yes` / `--non-interactive`。启用 SS 时会在同一 Xray 配置中添加 `2022-blake3-aes-128-gcm` 和 `aes-256-gcm` 两个独立随机端口与密码的入站（监听所有网卡，不要求本机有公网 IPv6），按检测到的公网 IPv4、IPv6 输出 `ss://` 链接与 Clash 配置，并以红色提示「SS 连接不可过GFW！只能做为中转落地使用」；启用 Hysteria2 时使用独立随机 UDP 端口、随机密码与 `xray tls cert` 生成的自签证书（内联写入配置，按检测到的公网 IPv4、IPv6 输出带 `pinSHA256` 的 `hysteria2://` 链接与 Clash.meta 配置）。容器或 NAT 环境仍需上游放行或映射相应端口。
 
 输出连接前可输入节点名称，回车默认使用 hostname。自动通过 ipinfo.io 的国家代码添加国旗与国家前缀，查询失败时省略前缀。节点名示例：`🇭🇰HK.WAWO200.VR`、`🇭🇰HK.WAWO200.SS2022`、`🇭🇰HK.WAWO200.SS.V6`；IPv4 不加地址族后缀，IPv6 加 `.V6`。
 
@@ -85,7 +85,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/he
 
 ### 场景一：只安装Xray（默认，不带任何参数）
 ```
-nokey
+nokey                          # 默认安装 VLESS Reality，装完后询问是否安装 SS 与 Hysteria2（默认 N）
+nokey --yes                    # 强制非交互：仅安装 VLESS Reality，跳过所有询问（也可用 -y / --non-interactive）
+nokey --vless                  # 仅安装 VLESS Reality（不询问 SS/Hy2）
+nokey --ss                     # 仅安装 Shadowsocks（不安装 VLESS，不询问）
+nokey --hy2                    # 仅安装 Hysteria2（不安装 VLESS，不询问）
+nokey --vless --ss             # 安装 VLESS Reality + Shadowsocks（不询问）
+nokey --vless --ss --hy2 --yes # 强制非交互安装 VLESS Reality + Shadowsocks + Hysteria2
 ```
 
 ### 双栈VPS默认出口

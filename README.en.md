@@ -63,7 +63,7 @@ curl -fsSL -o /usr/local/bin/nokey https://raw.githubusercontent.com/livingfree2
 
 ## Feature menu and standalone scripts
 
-Running `nokey` without parameters installs Xray VLESS + Reality, BBR, and FQ. The same Xray config always includes wildcard Shadowsocks 2022 and aes-256-gcm inbounds on independent ports, with URLs and Clash entries for each detected public IPv4/IPv6 address. SS is intended for relay egress use; the output shows a red warning against using it directly across the GFW. Menu option 1 does the same.
+Running `nokey` without parameters installs Xray VLESS + Reality, BBR, and FQ only by default, then prompts after VLESS starts whether to also add Shadowsocks (2022-blake3-aes-128-gcm + aes-256-gcm) and Xray built-in Hysteria2 inbounds (both default `N`). Passing any protocol switch (`--vless`, `--ss`, `--hy2`) selects those exact protocols directly without protocol prompts (e.g. `nokey --vless` for VLESS only, `nokey --ss` for SS only, `nokey --hy2` for Hysteria2 only, `nokey --vless --ss --hy2` for all three). Pass `-y` / `--yes` / `--non-interactive` to skip all interactive prompts (protocols, quota, and node name) even inside a TTY. When enabled, SS is intended for relay egress use and the output shows a red warning against using it directly across the GFW. Menu option 1 does the same.
 
 ```bash
 nokey --menu

@@ -2,7 +2,7 @@
 
 ## What this project is
 
-Several one-shot Bash entrypoints sharing `nokey-common.sh`. `nokey.sh` installs Xray VLESS + Reality + BBR by default and always adds wildcard Shadowsocks 2022, aes-256-gcm, and Hysteria2 inbounds on fresh installs; Realm, SOCKS, WARP,
+Several one-shot Bash entrypoints sharing `nokey-common.sh`. `nokey.sh` installs Xray VLESS + Reality + BBR only by default, then prompts interactively after VLESS starts for optional Shadowsocks (SS 2022 + aes-256-gcm) and Hysteria2 inbounds (both default N); passing any protocol switch (`--vless`, `--ss`, `--hy2`) selects those exact protocols without prompting, and `-y` / `--yes` / `--non-interactive` skips all interactive prompts even on a TTY; Realm, SOCKS, WARP,
 standalone BBR, ACME certificates, and Hysteria2 are separate
 feature entrypoints. All run from `curl | bash` or process substitution and
 must work on minimal environments
@@ -25,6 +25,7 @@ Fedora, AlmaLinux.
 - `specs/2026-11-25-domain-routing-presets/`: AI/YouTube rules and commented family alternatives.
 - `specs/2026-12-23-hy2-firewall-rename/`: `freedom` firewall block migration, default Hysteria2 inbound on fresh installs, and `log.nokey`/`url.nokey` rename.
 - `specs/2026-12-24-traffic-quota/`: single-user monthly traffic quota manager (`nokey-quota.sh`) using Xray `StatsService`/`HandlerService` delta (`-reset`) persistence.
+- `specs/2026-12-27-optional-ss-hy2/`: VLESS-only default install with post-VLESS SS/Hysteria2 prompts (default N), `--vless`/`--ss`/`--hy2` exact protocol switches, and `-y`/`--yes`/`--non-interactive` mode.
 
 ## Non-negotiables
 

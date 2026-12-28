@@ -221,7 +221,7 @@ pass "service crash restart policies"
 ID="alpine"
 ID_LIKE=""
 dry_run_out="$(dry_run_preview 2>&1 || true)"
-echo "$dry_run_out" | grep -Eq 'releases/latest/download/xray_(amd64|arm64) -> /usr/local/bin/xray' || fail "dry-run should include xray download path"
+grep -Eq 'releases/latest/download/xray_(amd64|arm64) -> /usr/local/bin/xray' <<< "$dry_run_out" || fail "dry-run should include xray download path"
 [[ "$dry_run_out" == *"releases/latest/download/geoip.dat -> /usr/local/share/xray/geoip.dat"* ]] || fail "dry-run should include geoip.dat download path"
 [[ "$dry_run_out" == *"releases/latest/download/geosite.dat -> /usr/local/share/xray/geosite.dat"* ]] || fail "dry-run should include geosite.dat download path"
 [[ "$dry_run_out" == *"/etc/init.d/nokey"* ]] || fail "dry-run alpine should include OpenRC path"
@@ -1166,6 +1166,380 @@ if command -v jq >/dev/null 2>&1 && command -v yq >/dev/null 2>&1; then
   rm -rf "$yaml_patch_dir"
 else
   pass "YAML patch test skipped (jq or yq unavailable)"
+fi
+
+# Protocol flags (--vless / --ss / --hy2), conflicts, help, dry-run, VLESS-only/SS-only/Hy2-only outputs, and real PTY tests.
+if (
+  arg_count=0; vless_enabled=1; ss_enabled=0; hy2_enabled=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0
+  arg_port_set=0; arg_domain_set=0; arg_uuid_set=0; arg_shortid_set=0; arg_mldsa_set=0; arg_mldsa65seed_set=0; arg_mldsa65verify_set=0; caddy_mode=0
+  parse_args --vless
+  [[ "$vless_enabled" -eq 1 && "$arg_vless_set" -eq 1 && "$ss_enabled" -eq 0 && "$hy2_enabled" -eq 0 ]]
+) && (
+  arg_count=0; vless_enabled=1; ss_enabled=0; hy2_enabled=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0
+  arg_port_set=0; arg_domain_set=0; arg_uuid_set=0; arg_shortid_set=0; arg_mldsa_set=0; arg_mldsa65seed_set=0; arg_mldsa65verify_set=0; caddy_mode=0
+  parse_args --ss
+  [[ "$vless_enabled" -eq 0 && "$ss_enabled" -eq 1 && "$arg_ss_set" -eq 1 && "$hy2_enabled" -eq 0 ]]
+) && (
+  arg_count=0; vless_enabled=1; ss_enabled=0; hy2_enabled=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0
+  arg_port_set=0; arg_domain_set=0; arg_uuid_set=0; arg_shortid_set=0; arg_mldsa_set=0; arg_mldsa65seed_set=0; arg_mldsa65verify_set=0; caddy_mode=0
+  parse_args --hy2 --domain=www.nvidia.com
+  [[ "$vless_enabled" -eq 0 && "$ss_enabled" -eq 0 && "$hy2_enabled" -eq 1 && "$domain" == "www.nvidia.com" ]]
+) && (
+  arg_count=0; vless_enabled=1; ss_enabled=0; hy2_enabled=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0
+  arg_port_set=0; arg_domain_set=0; arg_uuid_set=0; arg_shortid_set=0; arg_mldsa_set=0; arg_mldsa65seed_set=0; arg_mldsa65verify_set=0; caddy_mode=0
+  parse_args --ss --hy2
+  [[ "$vless_enabled" -eq 0 && "$ss_enabled" -eq 1 && "$hy2_enabled" -eq 1 ]]
+) && (
+  arg_count=0; vless_enabled=1; ss_enabled=0; hy2_enabled=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0; port=""; arg_port_set=0
+  arg_domain_set=0; arg_uuid_set=0; arg_shortid_set=0; arg_mldsa_set=0; arg_mldsa65seed_set=0; arg_mldsa65verify_set=0; caddy_mode=0
+  parse_args --vless --ss --hy2 --port=8443
+  [[ "$vless_enabled" -eq 1 && "$ss_enabled" -eq 1 && "$hy2_enabled" -eq 1 && "$port" == "8443" ]]
+); then
+  pass "parse_args accepts --vless, --ss, and --hy2 flags"
+else
+  fail "parse_args should support --vless, --ss, --hy2, and combinations"
+fi
+
+if (arg_count=0; parse_args --keepconfig --vless >/dev/null 2>&1) \
+   || (arg_count=0; parse_args --keepconfig --ss >/dev/null 2>&1) \
+   || (arg_count=0; parse_args --keepconfig --hy2 >/dev/null 2>&1) \
+   || (arg_count=0; parse_args --addsocks --vless >/dev/null 2>&1) \
+   || (arg_count=0; parse_args --addsocks --ss >/dev/null 2>&1) \
+   || (arg_count=0; parse_args --add-limiter --hy2 >/dev/null 2>&1) \
+   || (arg_count=0; parse_args --change-sni --ss >/dev/null 2>&1) \
+   || (arg_count=0; arg_port_set=0; parse_args --ss --port=8443 >/dev/null 2>&1) \
+   || (arg_count=0; arg_uuid_set=0; parse_args --hy2 --uuid=abc >/dev/null 2>&1) \
+   || (arg_count=0; arg_domain_set=0; parse_args --ss --domain=example.com >/dev/null 2>&1); then
+  fail "protocol flags should enforce keepconfig, patch-mode, and VLESS-option conflicts"
+else
+  pass "--vless/--ss/--hy2 conflict checks"
+fi
+
+help_out="$(show_help 0 2>&1 || true)"
+if grep -q -- '--vless' <<< "$help_out" \
+   && grep -q -- '--ss' <<< "$help_out" \
+   && grep -q -- '--hy2' <<< "$help_out" \
+   && grep -q -- '--yes' <<< "$help_out" \
+   && grep -q -- '--non-interactive' <<< "$help_out"; then
+  pass "show_help documents --vless, --ss, --hy2, --yes, and --non-interactive"
+else
+  fail "show_help should list --vless, --ss, --hy2, --yes, and --non-interactive"
+fi
+
+if (
+  arg_count=0; non_interactive=0; parse_args -y
+  [[ "$non_interactive" -eq 1 ]]
+) && (
+  arg_count=0; non_interactive=0; parse_args --yes
+  [[ "$non_interactive" -eq 1 ]]
+) && (
+  arg_count=0; non_interactive=0; parse_args --non-interactive
+  [[ "$non_interactive" -eq 1 ]]
+) && (
+  arg_count=0; non_interactive=0; keepconfig=0; arg_port_set=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0; addsocks_mode=0
+  parse_args --keepconfig --yes
+  [[ "$non_interactive" -eq 1 && "$keepconfig" -eq 1 ]]
+) && (
+  arg_count=0; non_interactive=0; vless_enabled=1; ss_enabled=0; arg_vless_set=0; arg_ss_set=0; arg_hy2_set=0
+  arg_port_set=0; arg_domain_set=0; arg_uuid_set=0; arg_shortid_set=0; arg_mldsa_set=0; arg_mldsa65seed_set=0; arg_mldsa65verify_set=0; caddy_mode=0
+  parse_args --ss --non-interactive
+  [[ "$non_interactive" -eq 1 && "$vless_enabled" -eq 0 && "$ss_enabled" -eq 1 ]]
+); then
+  pass "parse_args accepts -y, --yes, and --non-interactive"
+else
+  fail "parse_args should accept -y, --yes, and --non-interactive"
+fi
+
+if (
+  ID="debian"; ID_LIKE="debian"; keepconfig=0
+  vless_enabled=1; arg_vless_set=0; ss_enabled=0; hy2_enabled=0; arg_ss_set=0; arg_hy2_set=0; non_interactive=0
+  out_default="$(dry_run_preview 2>&1 || true)"
+  grep -q 'VLESS REALITY' <<< "$out_default"
+  grep -q 'prompt for Shadowsocks and Hysteria2' <<< "$out_default"
+  ! grep -q 'Would add SS 2022' <<< "$out_default"
+  ! grep -q 'Would add Hysteria2' <<< "$out_default"
+
+  vless_enabled=1; arg_vless_set=0; ss_enabled=0; hy2_enabled=0; arg_ss_set=0; arg_hy2_set=0; non_interactive=1
+  out_nonint="$(dry_run_preview 2>&1 || true)"
+  grep -q 'Non-interactive mode' <<< "$out_nonint"
+  ! grep -q 'prompt for Shadowsocks and Hysteria2' <<< "$out_nonint"
+  ! grep -q 'Would add SS 2022' <<< "$out_nonint"
+  ! grep -q 'Would add Hysteria2' <<< "$out_nonint"
+
+  vless_enabled=1; arg_vless_set=1; ss_enabled=0; arg_ss_set=0; hy2_enabled=0; arg_hy2_set=0; non_interactive=0
+  out_vless="$(dry_run_preview 2>&1 || true)"
+  grep -q 'Would add VLESS REALITY inbound' <<< "$out_vless"
+  ! grep -q 'Would add SS 2022' <<< "$out_vless"
+  ! grep -q 'Would add Hysteria2' <<< "$out_vless"
+  ! grep -q 'prompt for Shadowsocks and Hysteria2' <<< "$out_vless"
+
+  vless_enabled=0; arg_vless_set=0; ss_enabled=1; arg_ss_set=1; hy2_enabled=0; arg_hy2_set=0; non_interactive=0
+  out_ss="$(dry_run_preview 2>&1 || true)"
+  ! grep -q 'Would add VLESS REALITY inbound' <<< "$out_ss"
+  grep -q 'Would add SS 2022' <<< "$out_ss"
+  ! grep -q 'Would add Hysteria2' <<< "$out_ss"
+  ! grep -q 'prompt for Shadowsocks and Hysteria2' <<< "$out_ss"
+
+  vless_enabled=0; arg_vless_set=0; ss_enabled=0; arg_ss_set=0; hy2_enabled=1; arg_hy2_set=1; non_interactive=0
+  out_hy2="$(dry_run_preview 2>&1 || true)"
+  ! grep -q 'Would add VLESS REALITY inbound' <<< "$out_hy2"
+  ! grep -q 'Would add SS 2022' <<< "$out_hy2"
+  grep -q 'Would add Hysteria2' <<< "$out_hy2"
+  ! grep -q 'prompt for Shadowsocks and Hysteria2' <<< "$out_hy2"
+
+  vless_enabled=1; arg_vless_set=1; ss_enabled=1; arg_ss_set=1; hy2_enabled=1; arg_hy2_set=1; non_interactive=1
+  out_all="$(dry_run_preview 2>&1 || true)"
+  grep -q 'Would add VLESS REALITY inbound' <<< "$out_all"
+  grep -q 'Would add SS 2022' <<< "$out_all"
+  grep -q 'Would add Hysteria2' <<< "$out_all"
+  grep -q 'Non-interactive mode' <<< "$out_all"
+  ! grep -q 'prompt for Shadowsocks and Hysteria2' <<< "$out_all"
+); then
+  pass "dry-run preview reflects VLESS-only default, --vless/--ss/--hy2, and --non-interactive"
+else
+  fail "dry_run_preview should reflect default prompt vs --vless/--ss/--hy2/--non-interactive flags"
+fi
+
+quota_forward_dir="$(mktemp -d)"
+if (
+  cd "$quota_forward_dir" || exit 1
+  xray_config_path="$quota_forward_dir/nokey.yaml"
+  check_root() { :; }
+  init_output_files() { :; }
+  begin_share_output() { :; }
+  show_banner() { :; }
+  install_dependencies() { :; }
+  require_xray_yaml_tool() { :; }
+  detect_network_interfaces() { :; }
+  detect_egress_network() { :; }
+  install_xray() { :; }
+  configure_xray() { :; }
+  enable_bbr() { :; }
+  add_alias_if_missing() { :; }
+  output_results() { :; }
+  commit_share_output() { :; }
+  egress_ipv4_available=1
+  egress_ipv6_available=0
+  arg_count=0
+  menu_mode=0
+  default_route_mode=0
+  remove_mode=0
+  realm_mode=0
+  realm_only=0
+  keepconfig=0
+  add_limiter_mode=0
+  change_sni_mode=0
+  addsocks_mode=0
+  dry_run=0
+  non_interactive=0
+  arg_vless_set=0
+  arg_ss_set=0
+  arg_hy2_set=0
+  : > "$quota_forward_dir/os-release"
+  run_feature_script() { printf '%s\n' "$*" > "$quota_forward_dir/quota-call"; }
+  eval "$(declare -f main | sed "s@/etc/os-release@$quota_forward_dir/os-release@g")"
+  main --yes >/dev/null
+  grep -q -- '--skip-if-unlimited --yes' "$quota_forward_dir/quota-call"
+); then
+  pass "main forwards --yes to nokey-quota.sh when non-interactive"
+else
+  fail "main should forward --yes to nokey-quota.sh in non-interactive mode"
+fi
+rm -rf "$quota_forward_dir"
+
+vless_only_dir="$(mktemp -d)"
+if (
+  cd "$vless_only_dir" || exit 1
+  xray_config_path="$vless_only_dir/nokey.yaml"
+  egress_ipv4_available=1
+  egress_ipv6_available=0
+  default_route_choice=4
+  netstack=4
+  ip="198.51.100.10"
+  IPv4="198.51.100.10"
+  IPv6=""
+  port=443
+  domain="example.com"
+  reality_dest_port=443
+  uuid="test-uuid"
+  private_key="test-private-key"
+  public_key="test-public-key"
+  shortid="abcd1234"
+  current_hostname="testhost"
+  mldsa_enabled=0
+  addsocks_mode=0
+  vless_enabled=1
+  ss_enabled=0
+  hy2_enabled=0
+  arg_vless_set=0
+  arg_ss_set=0
+  arg_hy2_set=0
+  initialize_variables() { :; }
+  generate_crypto() { :; }
+  prompt_optional_protocol() { return 1; }
+  xray() { return 0; }
+  restart_xray_service() { :; }
+  check_service_status() { :; }
+  print_service_commands() { :; }
+  prepare_node_identity() { :; }
+  configure_xray >/dev/null
+  [[ -z "$ss_inbound_json" && -z "$ss_aes_inbound_json" && -z "$hy2_inbound_json" ]] || exit 1
+  if command -v jq >/dev/null 2>&1 && command -v yq >/dev/null 2>&1; then
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 1 and .[0].protocol == "vless"' >/dev/null || exit 1
+  else
+    grep -q 'protocol: vless' "$xray_config_path" || exit 1
+    ! grep -q 'protocol: shadowsocks' "$xray_config_path" || exit 1
+    ! grep -q 'protocol: hysteria' "$xray_config_path" || exit 1
+  fi
+  out_text="$(output_results 2>&1)"
+  grep -q 'TCP 443 (VLESS REALITY)' <<< "$out_text" || exit 1
+  ! grep -q 'UDP:' <<< "$out_text" || exit 1
+  ! grep -q 'SS 连接不可' <<< "$out_text" || exit 1
+  grep -q 'vless://test-uuid@198.51.100.10:443' "$URL_FILE" || exit 1
+  ! grep -Eq '^ss://' "$URL_FILE" || exit 1
+  ! grep -Eq '^hysteria2://' "$URL_FILE" || exit 1
+); then
+  pass "default fresh configure_xray installs VLESS only"
+else
+  fail "default fresh configure_xray should install VLESS only and omit SS/Hysteria2"
+fi
+rm -rf "$vless_only_dir"
+
+no_vless_output_dir="$(mktemp -d)"
+if (
+  cd "$no_vless_output_dir" || exit 1
+  egress_ipv4_available=1; egress_ipv6_available=0; default_route_choice=4
+  netstack=4; ip="198.51.100.10"; IPv4="198.51.100.10"; IPv6=""
+  current_hostname="testhost"; mldsa_enabled=0; addsocks_mode=0; realm_only=0; realm_mode=0
+  is_tcp_port_unused() { return 0; }
+  is_udp_port_unused() { return 0; }
+  check_service_status() { :; }
+  print_service_commands() { :; }
+  prepare_node_identity() { :; }
+  xray() {
+    if [[ "${1:-}" == "tls" && "${2:-}" == "cert" ]]; then
+      printf '%s\n' '{"certificate":["-----BEGIN CERTIFICATE-----","ZmFrZS1jZXJ0","-----END CERTIFICATE-----"],"key":["-----BEGIN RSA PRIVATE KEY-----","ZmFrZS1rZXk=","-----END RSA PRIVATE KEY-----"]}'
+    elif [[ "${1:-}" == "tls" && "${2:-}" == "hash" ]]; then
+      printf '%s\n' 'Leaf SHA256:  0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    else
+      return 0
+    fi
+  }
+
+  # SS-only output omits VLESS links, VLESS header, and VLESS firewall port.
+  : > "$URL_FILE"
+  vless_enabled=0; ss_enabled=1; hy2_enabled=0; port=""; uuid=""; hy2_inbound_json=""; hy2_port=""
+  prepare_default_shadowsocks_inbound >/dev/null
+  ss_out="$(output_results 2>&1)"
+  ! grep -q 'VLESS REALITY' <<< "$ss_out" || exit 1
+  grep -q "TCP/UDP ${ss_port} (Shadowsocks 2022)" <<< "$ss_out" || exit 1
+  grep -q 'SS 连接不可' <<< "$ss_out" || exit 1
+  grep -Eq '^ss://' "$URL_FILE" || exit 1
+  ! grep -Eq '^vless://' "$URL_FILE" || exit 1
+  ! grep -Eq '^hysteria2://' "$URL_FILE" || exit 1
+
+  # Hy2-only output omits VLESS/SS and only lists UDP in firewall ports.
+  : > "$URL_FILE"
+  vless_enabled=0; ss_enabled=0; hy2_enabled=1; port=""; uuid=""; domain="www.nvidia.com"
+  ss_inbound_json=""; ss_aes_inbound_json=""; ss_port=""; ss_aes_port=""
+  prepare_default_hysteria2_inbound >/dev/null
+  hy2_out="$(output_results 2>&1)"
+  ! grep -q 'VLESS REALITY' <<< "$hy2_out" || exit 1
+  ! grep -q 'TCP:' <<< "$hy2_out" || exit 1
+  grep -q "UDP ${hy2_port} (Hysteria2)" <<< "$hy2_out" || exit 1
+  grep -q "UDP: ${hy2_port}" <<< "$hy2_out" || exit 1
+  grep -Eq '^hysteria2://' "$URL_FILE" || exit 1
+  ! grep -Eq '^vless://' "$URL_FILE" || exit 1
+  ! grep -Eq '^ss://' "$URL_FILE" || exit 1
+); then
+  pass "SS-only and Hy2-only outputs omit VLESS links and firewall ports"
+else
+  fail "SS-only and Hy2-only output_results should omit VLESS links, headers, and TCP 443"
+fi
+rm -rf "$no_vless_output_dir"
+
+if command -v jq >/dev/null 2>&1 && command -v yq >/dev/null 2>&1; then
+  flags_yaml_dir="$(mktemp -d)"
+  if (
+    cd "$flags_yaml_dir" || exit 1
+    require_xray_yaml_tool() { xray_yaml_tool_path="$(command -v yq)"; }
+    egress_ipv4_available=1
+    egress_ipv6_available=0
+    default_route_choice=4
+    netstack=4
+    ip="198.51.100.10"
+    IPv4="198.51.100.10"
+    IPv6=""
+    port=443
+    domain="example.com"
+    reality_dest_port=443
+    uuid="test-uuid"
+    private_key="test-private-key"
+    public_key="test-public-key"
+    shortid="abcd1234"
+    mldsa_enabled=0
+    addsocks_mode=0
+    initialize_variables() { :; }
+    generate_crypto() { :; }
+    is_tcp_port_unused() { return 0; }
+    is_udp_port_unused() { return 0; }
+    prompt_optional_protocol() { return 99; }
+    restart_xray_service() { :; }
+    xray() {
+      if [[ "${1:-}" == "tls" && "${2:-}" == "cert" ]]; then
+        printf '%s\n' '{"certificate":["-----BEGIN CERTIFICATE-----","ZmFrZS1jZXJ0","-----END CERTIFICATE-----"],"key":["-----BEGIN RSA PRIVATE KEY-----","ZmFrZS1rZXk=","-----END RSA PRIVATE KEY-----"]}'
+      elif [[ "${1:-}" == "tls" && "${2:-}" == "hash" ]]; then
+        printf '%s\n' 'Leaf SHA256:  0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+      else
+        return 0
+      fi
+    }
+
+    xray_config_path="$flags_yaml_dir/vless-only.yaml"
+    vless_enabled=1; arg_vless_set=1; ss_enabled=0; arg_ss_set=0; hy2_enabled=0; arg_hy2_set=0
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 1 and (map(.protocol) == ["vless"])' >/dev/null || exit 1
+
+    xray_config_path="$flags_yaml_dir/ss-only.yaml"
+    vless_enabled=0; arg_vless_set=0; ss_enabled=1; arg_ss_set=1; hy2_enabled=0; arg_hy2_set=0
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 2 and (map(.protocol) == ["shadowsocks","shadowsocks"])' >/dev/null || exit 1
+
+    xray_config_path="$flags_yaml_dir/hy2-only.yaml"
+    vless_enabled=0; arg_vless_set=0; ss_enabled=0; arg_ss_set=0; hy2_enabled=1; arg_hy2_set=1
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 1 and (map(.protocol) == ["hysteria"])' >/dev/null || exit 1
+
+    xray_config_path="$flags_yaml_dir/ss-hy2.yaml"
+    vless_enabled=0; arg_vless_set=0; ss_enabled=1; arg_ss_set=1; hy2_enabled=1; arg_hy2_set=1
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 3 and (map(.protocol) == ["shadowsocks","shadowsocks","hysteria"])' >/dev/null || exit 1
+
+    xray_config_path="$flags_yaml_dir/vless-ss.yaml"
+    port=443; uuid="test-uuid"; private_key="test-private-key"; public_key="test-public-key"; shortid="abcd1234"
+    vless_enabled=1; arg_vless_set=1; ss_enabled=1; arg_ss_set=1; hy2_enabled=0; arg_hy2_set=0
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 3 and (map(.protocol) == ["vless","shadowsocks","shadowsocks"])' >/dev/null || exit 1
+
+    xray_config_path="$flags_yaml_dir/vless-hy2.yaml"
+    vless_enabled=1; arg_vless_set=1; ss_enabled=0; arg_ss_set=0; hy2_enabled=1; arg_hy2_set=1
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 2 and (map(.protocol) == ["vless","hysteria"])' >/dev/null || exit 1
+
+    xray_config_path="$flags_yaml_dir/all.yaml"
+    vless_enabled=1; arg_vless_set=1; ss_enabled=1; arg_ss_set=1; hy2_enabled=1; arg_hy2_set=1
+    configure_xray >/dev/null
+    yq -o=json '.' "$xray_config_path" | jq -e '.inbounds | length == 4 and (map(.protocol) == ["vless","shadowsocks","shadowsocks","hysteria"])' >/dev/null || exit 1
+  ); then
+    pass "--vless, --ss, and --hy2 flags produce exact YAML inbound combinations"
+  else
+    fail "--vless/--ss/--hy2 flags should produce exact YAML inbound combinations"
+  fi
+  rm -rf "$flags_yaml_dir"
+fi
+
+if command -v python3 >/dev/null 2>&1; then
+  python3 "$SCRIPT_DIR/test_optional_protocols.py" || fail "optional SS/Hysteria2 PTY prompt tests"
 fi
 
 echo "All tests passed."
