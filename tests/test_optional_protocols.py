@@ -90,6 +90,7 @@ def run_pty_case(args, responses):
             os.execv("/bin/bash", ["bash", str(harness), f"{REPO}/nokey.sh", tmpdir, *args])
         output = bytearray()
         sent = 0
+        port_sent = 0
         deadline = time.monotonic() + 10
         try:
             while time.monotonic() < deadline:
@@ -108,6 +109,10 @@ def run_pty_case(args, responses):
                 if prompt_count > sent and sent < len(responses):
                     os.write(master, responses[sent])
                     sent += 1
+                port_prompt_count = output.count(b"(Enter=random): ") + output.count(b"(Enter=default): ")
+                if port_prompt_count > port_sent:
+                    os.write(master, b"\n")
+                    port_sent += 1
             else:
                 os.kill(pid, 9)
                 raise AssertionError(f"PTY test timed out for args={args}: {output.decode(errors='replace')}")

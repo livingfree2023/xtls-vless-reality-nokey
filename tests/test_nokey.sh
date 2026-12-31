@@ -9,6 +9,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # shellcheck source=/dev/null
 source "$REPO_ROOT/nokey.sh"
+non_interactive=1
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; exit 1; }
@@ -460,11 +461,11 @@ if (
   domain="example.com"
   caddy_mode=0
   initialize_variables >/dev/null 2>&1
-  [[ "$port" != "443" && "$port" -ge 10000 ]]
+  [[ "$port" != "443" && "$port" -ge 40000 && "$port" -le 60000 ]]
 ); then
-  pass "random fallback when 443 occupied"
+  pass "random fallback when 443 occupied (40000-60000)"
 else
-  fail "port should be random >= 10000 when 443 is taken"
+  fail "port should be random 40000-60000 when 443 is taken"
 fi
 
 # Test 22: probe_reality_target accepts a candidate whose curl probe reports h2
@@ -1540,6 +1541,31 @@ fi
 
 if command -v python3 >/dev/null 2>&1; then
   python3 "$SCRIPT_DIR/test_optional_protocols.py" || fail "optional SS/Hysteria2 PTY prompt tests"
+fi
+
+# Test: per-service port CLI flags and 40000-60000 random range
+if (
+  set -e
+  (
+    arg_count=0
+    parse_args --ss-port=45001 --ss-aes-port=45002 --hy2-port=45003 --socks-port=45004
+    [[ "$arg_ss_port" == "45001" && "$arg_ss_aes_port" == "45002" && "$arg_hy2_port" == "45003" && "$arg_socks_port" == "45004" ]]
+  )
+  (
+    arg_count=0
+    parse_args --addsocks --socks-port=45005
+    [[ "$addsocks_mode" -eq 1 && "$arg_socks_port" == "45005" ]]
+  )
+  is_tcp_port_unused() { return 0; }
+  is_udp_port_unused() { return 0; }
+  select_random_unused_port ""
+  [[ "$random_unused_port" -ge 40000 && "$random_unused_port" -le 60000 ]]
+  select_random_unused_udp_port ""
+  [[ "$random_unused_port" -ge 40000 && "$random_unused_port" -le 60000 ]]
+); then
+  pass "per-service port flags and 40000-60000 random range"
+else
+  fail "per-service port flags or 40000-60000 random range failed"
 fi
 
 echo "All tests passed."

@@ -3,7 +3,7 @@
 
 # Constants and Configuration
 
-readonly SCRIPT_VERSION="2026.56"
+readonly SCRIPT_VERSION="2026.57"
 readonly LOG_FILE="log.nokey"
 readonly URL_FILE="url.nokey"
 readonly DEFAULT_DOMAIN="www.amd.com"
@@ -22,6 +22,8 @@ readonly REALITY_TARGET_CANDIDATES=(
 )
 # Per-candidate probe timeout (seconds) for the SNI scan.
 readonly REALITY_SCAN_TIMEOUT=5
+readonly RANDOM_PORT_MIN=40000
+readonly RANDOM_PORT_MAX=60000
 readonly GITHUB_URL="https://github.com/livingfree2023/nokey"
 readonly GITHUB_CMD="curl -fsSL https://raw.githubusercontent.com/livingfree2023/nokey/refs/heads/main/nokey.sh -o /tmp/nokey.sh && bash /tmp/nokey.sh"
 readonly SERVICE_NAME="nokey.service"
@@ -90,6 +92,7 @@ commit_share_output() {
 }
 patch_tmp_out=""
 socks_port=""
+arg_socks_port=""
 socks_username=""
 socks_password=""
 socks_inbound_json=""
@@ -97,12 +100,15 @@ vless_enabled=1
 ss_enabled=0
 hy2_enabled=0
 ss_port=""
+arg_ss_port=""
 ss_password=""
 ss_inbound_json=""
 ss_aes_port=""
+arg_ss_aes_port=""
 ss_aes_password=""
 ss_aes_inbound_json=""
 hy2_port=""
+arg_hy2_port=""
 hy2_password=""
 hy2_sni=""
 hy2_pin_sha256=""
@@ -839,8 +845,12 @@ validate_patch_mode_conflicts() {
 }
 
 validate_addsocks_conflicts() {
-    if [[ "$addsocks_mode" -eq 1 && "$arg_count" -gt 1 ]]; then
-        error "冲突：--addsocks是独立模式，不能与其他参数同时使用 / Conflict: --addsocks is a standalone mode and cannot be combined with other flags."
+    local allowed_count=1
+    if [[ -n "$arg_socks_port" ]]; then
+        allowed_count=2
+    fi
+    if [[ "$addsocks_mode" -eq 1 && "$arg_count" -gt "$allowed_count" ]]; then
+        error "冲突：--addsocks是独立模式，不能与其他参数同时使用（除--socks-port外） / Conflict: --addsocks is a standalone mode and cannot be combined with other flags (except --socks-port)."
         exit 1
     fi
 }
@@ -1361,6 +1371,34 @@ parse_args() {
           fi
           arg_port_set=1
           ;;
+        --ss-port=*)
+          arg_ss_port="${arg#*=}"
+          if ! [[ "$arg_ss_port" =~ ^[0-9]+$ ]] || (( arg_ss_port < 1 || arg_ss_port > 65535 )); then
+            error "错误: 端口必须是 1-65535 的数字 / Error: --ss-port must be an integer between 1 and 65535"
+            show_help 1
+          fi
+          ;;
+        --ss-aes-port=*)
+          arg_ss_aes_port="${arg#*=}"
+          if ! [[ "$arg_ss_aes_port" =~ ^[0-9]+$ ]] || (( arg_ss_aes_port < 1 || arg_ss_aes_port > 65535 )); then
+            error "错误: 端口必须是 1-65535 的数字 / Error: --ss-aes-port must be an integer between 1 and 65535"
+            show_help 1
+          fi
+          ;;
+        --hy2-port=*)
+          arg_hy2_port="${arg#*=}"
+          if ! [[ "$arg_hy2_port" =~ ^[0-9]+$ ]] || (( arg_hy2_port < 1 || arg_hy2_port > 65535 )); then
+            error "错误: 端口必须是 1-65535 的数字 / Error: --hy2-port must be an integer between 1 and 65535"
+            show_help 1
+          fi
+          ;;
+        --socks-port=*)
+          arg_socks_port="${arg#*=}"
+          if ! [[ "$arg_socks_port" =~ ^[0-9]+$ ]] || (( arg_socks_port < 1 || arg_socks_port > 65535 )); then
+            error "错误: 端口必须是 1-65535 的数字 / Error: --socks-port must be an integer between 1 and 65535"
+            show_help 1
+          fi
+          ;;
         --domain=*)
           domain="${arg#*=}"
           arg_domain_set=1
@@ -1700,6 +1738,31 @@ pick_default_domain() {
     return 1
 }
 
+prompt_port_or_empty() {
+    local label="$1"
+    local entered=""
+    prompt_port_result=""
+
+    if [[ "${non_interactive:-0}" -eq 1 ]]; then
+        return 0
+    fi
+    if { exec 3</dev/tty; } 2>/dev/null; then
+        printf '%s: ' "$label" >&2
+        IFS= read -r entered <&3 || entered=""
+        exec 3<&-
+        entered="$(printf '%s' "$entered" | awk '{$1=$1; print}')"
+        if [[ -z "$entered" ]]; then
+            return 0
+        fi
+        if [[ "$entered" =~ ^[0-9]+$ ]] && (( entered >= 1 && entered <= 65535 )); then
+            prompt_port_result="$entered"
+        else
+            warn "端口无效，将使用默认随机端口 (${RANDOM_PORT_MIN}-${RANDOM_PORT_MAX}) / Invalid port; falling back to default."
+        fi
+    fi
+    return 0
+}
+
 initialize_variables() {
     # If caddy mode is enabled, detect and set domain/port from Caddyfile
     if [[ $caddy_mode -eq 1 ]]; then
@@ -1711,14 +1774,17 @@ initialize_variables() {
     if [[ "${vless_enabled:-1}" -eq 1 ]]; then
         task_start "寻找一个合适的端口 / Find an Available Port"
         if [[ -z $port ]]; then
-          # Prefer 443 when it is free or already owned by Xray, otherwise random
-          if is_port_reusable 443 xray "$SERVICE_NAME" "$SERVICE_NAME_ALPINE"; then
+          prompt_port_or_empty "VLESS Reality 端口 (1-65535，回车默认: 443空闲则用443，否则随机${RANDOM_PORT_MIN}-${RANDOM_PORT_MAX}) / VLESS Reality port (Enter=default)"
+          if [[ -n "$prompt_port_result" ]]; then
+            port="$prompt_port_result"
+          elif is_port_reusable 443 xray "$SERVICE_NAME" "$SERVICE_NAME_ALPINE"; then
             port=443
           else
-            base=$((10000 + RANDOM % 50000))  # Start at a random offset
+            local span=$((RANDOM_PORT_MAX - RANDOM_PORT_MIN + 1))
+            base=$((RANDOM_PORT_MIN + RANDOM % span))  # Start at a random high-port offset
             port_found=0
-            for i in $(seq 0 1000); do
-              port=$((base + i))
+            for i in $(seq 0 "$((span - 1))"); do
+              port=$((RANDOM_PORT_MIN + ((base - RANDOM_PORT_MIN + i) % span)))
               if ! (echo > /dev/tcp/127.0.0.1/"$port") >/dev/null 2>&1; then
                 port_found=1
                 break
@@ -1820,8 +1886,17 @@ prepare_default_shadowsocks_inbound() {
     ss_inbound_json=""
     ss_port=""
     ss_password=""
-    select_random_unused_port "" "$port" "$socks_port" || return 1
-    ss_port="$random_unused_port"
+    if [[ -n "$arg_ss_port" ]]; then
+        ss_port="$arg_ss_port"
+    else
+        prompt_port_or_empty "Shadowsocks 2022 端口 (1-65535，回车随机${RANDOM_PORT_MIN}-${RANDOM_PORT_MAX}) / SS2022 port (Enter=random)"
+        if [[ -n "$prompt_port_result" ]]; then
+            ss_port="$prompt_port_result"
+        else
+            select_random_unused_port "" "$port" "$socks_port" || return 1
+            ss_port="$random_unused_port"
+        fi
+    fi
     generate_shadowsocks_password || return 1
     ss_inbound_json=$(cat <<-EOF
 {
@@ -1836,8 +1911,17 @@ prepare_default_shadowsocks_inbound() {
 }
 EOF
     )
-    select_random_unused_port "" "$port" "$socks_port" "$ss_port" || return 1
-    ss_aes_port="$random_unused_port"
+    if [[ -n "$arg_ss_aes_port" ]]; then
+        ss_aes_port="$arg_ss_aes_port"
+    else
+        prompt_port_or_empty "Shadowsocks aes-256-gcm 端口 (1-65535，回车随机${RANDOM_PORT_MIN}-${RANDOM_PORT_MAX}) / SS AES port (Enter=random)"
+        if [[ -n "$prompt_port_result" ]]; then
+            ss_aes_port="$prompt_port_result"
+        else
+            select_random_unused_port "" "$port" "$socks_port" "$ss_port" || return 1
+            ss_aes_port="$random_unused_port"
+        fi
+    fi
     ss_aes_password="$(random_hex 32)" || return 1
     [[ ${#ss_aes_password} -eq 64 ]] || return 1
     ss_aes_inbound_json=$(cat <<-EOF
@@ -1864,11 +1948,20 @@ prepare_default_hysteria2_inbound() {
     hy2_pin_sha256=""
     hy2_inbound_json=""
 
-    select_random_unused_udp_port "" "$port" "$socks_port" "$ss_port" "$ss_aes_port" || {
-        error "未找到空闲UDP端口用于Hysteria2 / Could not find an unused UDP port for Hysteria2."
-        return 1
-    }
-    hy2_port="$random_unused_port"
+    if [[ -n "$arg_hy2_port" ]]; then
+        hy2_port="$arg_hy2_port"
+    else
+        prompt_port_or_empty "Hysteria2 UDP 端口 (1-65535，回车随机${RANDOM_PORT_MIN}-${RANDOM_PORT_MAX}) / Hysteria2 UDP port (Enter=random)"
+        if [[ -n "$prompt_port_result" ]]; then
+            hy2_port="$prompt_port_result"
+        else
+            select_random_unused_udp_port "" "$port" "$socks_port" "$ss_port" "$ss_aes_port" || {
+                error "未找到空闲UDP端口用于Hysteria2 / Could not find an unused UDP port for Hysteria2."
+                return 1
+            }
+            hy2_port="$random_unused_port"
+        fi
+    fi
     hy2_password="$(random_hex 16)" || return 1
     [[ ${#hy2_password} -eq 32 ]] || return 1
     hy2_sni="${domain:-$DEFAULT_DOMAIN}"
@@ -2608,7 +2701,7 @@ select_random_unused_port() {
     excluded_ports=("$@")
     random_unused_port=""
     while [[ "$attempt" -lt 1000 ]]; do
-        candidate=$((10000 + (RANDOM * 32768 + RANDOM) % 50001))
+        candidate=$((RANDOM_PORT_MIN + (RANDOM * 32768 + RANDOM) % (RANDOM_PORT_MAX - RANDOM_PORT_MIN + 1)))
         attempt=$((attempt + 1))
         skip=0
         for excluded_port in "${excluded_ports[@]-}"; do
@@ -2641,7 +2734,7 @@ select_random_unused_udp_port() {
     excluded_ports=("$@")
     random_unused_port=""
     while [[ "$attempt" -lt 1000 ]]; do
-        candidate=$((10000 + (RANDOM * 32768 + RANDOM) % 50001))
+        candidate=$((RANDOM_PORT_MIN + (RANDOM * 32768 + RANDOM) % (RANDOM_PORT_MAX - RANDOM_PORT_MIN + 1)))
         attempt=$((attempt + 1))
         skip=0
         for excluded_port in "${excluded_ports[@]-}"; do
@@ -2678,11 +2771,20 @@ prepare_socks_inbound() {
     fi
 
     # Avoid both existing config ports and currently listening sockets.
-    if ! select_random_unused_port "$config_source" "${port:-}" "${ss_port:-}" "${ss_aes_port:-}" "${hy2_port:-}"; then
-        error "没有找到可用的SOCKS端口 / Could not find an unused SOCKS port."
-        return 1
+    if [[ -n "$arg_socks_port" ]]; then
+        socks_port="$arg_socks_port"
+    else
+        prompt_port_or_empty "SOCKS5 端口 (1-65535，回车随机${RANDOM_PORT_MIN}-${RANDOM_PORT_MAX}) / SOCKS5 port (Enter=random)"
+        if [[ -n "$prompt_port_result" ]]; then
+            socks_port="$prompt_port_result"
+        else
+            if ! select_random_unused_port "$config_source" "${port:-}" "${ss_port:-}" "${ss_aes_port:-}" "${hy2_port:-}"; then
+                error "没有找到可用的SOCKS端口 / Could not find an unused SOCKS port."
+                return 1
+            fi
+            socks_port="$random_unused_port"
+        fi
     fi
-    socks_port="$random_unused_port"
 
     # Xray password-auth entries use "users".
     socks_inbound_json=$(cat <<-EOF
@@ -2998,7 +3100,11 @@ show_help() {
   display_result "  --netstack=4|6     连接地址使用IPv4或IPv6 / Inbound share address family"
   display_result "  --default-route   菜单选择默认出口 / Choose preferred IPv4 or IPv6 egress"
   display_result "  --default-route=4|6  非交互选择默认出口 / Set preferred egress without a menu"
-  display_result "  --port=NUMBER      设置端口号 (默认: 随机) / Set port number"
+  display_result "  --port=NUMBER      设置VLESS Reality端口号 (默认: 443空闲则用443，否则随机40000-60000) / Set Reality port"
+  display_result "  --ss-port=NUMBER   设置Shadowsocks 2022端口号 (默认: 随机40000-60000) / Set SS2022 port"
+  display_result "  --ss-aes-port=NUMBER  设置Shadowsocks aes-256-gcm端口号 (默认: 随机40000-60000) / Set SS AES port"
+  display_result "  --hy2-port=NUMBER  设置Hysteria2 UDP端口号 (默认: 随机40000-60000) / Set Hysteria2 UDP port"
+  display_result "  --socks-port=NUMBER  设置SOCKS5端口号 (默认: 随机40000-60000) / Set SOCKS5 port"
   display_result "  --domain=DOMAIN    设置SNI域名 (默认: www.amd.com) / Set SNI domain"
   display_result "  --uuid=STRING      设置UUID (默认: 自动生成) / Set UUID"
   display_result "  --mldsa            启用ML-DSA签名生成 (默认: 关闭) / Enable ML-DSA signature generation (default: off)"
